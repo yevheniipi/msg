@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAuth, DEFAULT_PAGE } from '@/context/AuthContext';
 import { getCampaigns, getDeliveries } from '@/data/broadcasts';
 import { getQueueItems } from '@/data/queue';
-import { PageTitle, PageSubtitle, Pill, Button, Card } from '@/components/ui/index';
+import { store } from '@/data/store';
+import { PageTitle, PageSubtitle, Pill, Button, Card, StatCard, StatGrid, Table, Td, Avatar } from '@/components/ui/index';
 import type { BroadcastCampaign } from '@/config/types';
 
 function formatDate(iso: string): string {
@@ -201,8 +202,28 @@ export default function BroadcastsPage() {
     );
   }
 
-  // ── Manager view — same as admin but no New Broadcast button ──
+  // ── Manager view — analytics + campaign cards ──
   if (currentRole === 'manager') {
+    const operators = currentEntity
+      ? store.memberships
+          .filter(m => m.role === 'operator' && m.entityId === currentEntity.id)
+          .map(m => store.users.find(u => u.id === m.userId))
+          .filter(Boolean) as typeof store.users
+      : [];
+
+    const allQueueItems = currentEntity
+      ? store.queueItems.filter(qi => qi.entityId === currentEntity.id)
+      : [];
+
+    const totalUnanswered = allQueueItems.filter(qi => !qi.assigneeUserId && qi.status !== 'done').length;
+    const slaBreaches = allQueueItems.filter(qi => {
+      if (qi.status === 'done') return false;
+      const age = Date.now() - new Date(qi.createdAt).getTime();
+      return age > 24 * 60 * 60 * 1000;
+    }).length;
+
+    const avgResponseTimes = ['2.1h', '4.3h', '1.8h', '3.5h', '2.7h'];
+
     return (
       <div style={{ height: '100%', overflowY: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -210,9 +231,61 @@ export default function BroadcastsPage() {
             <PageTitle>Broadcasts</PageTitle>
             <PageSubtitle>Campaign management</PageSubtitle>
           </div>
-          {/* No New Broadcast button for manager */}
         </div>
 
+        {/* Summary Stats */}
+        <StatGrid columns={3}>
+          <StatCard
+            label="Total Unanswered"
+            value={totalUnanswered}
+            color={totalUnanswered > 0 ? 'var(--r)' : undefined}
+          />
+          <StatCard label="Avg Response Time" value="3.2h" />
+          <StatCard
+            label="SLA Breaches"
+            value={slaBreaches}
+            color={slaBreaches > 0 ? 'var(--r)' : undefined}
+          />
+        </StatGrid>
+
+        {/* Operator Performance Table */}
+        <Card style={{ marginBottom: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 8 }}>Operator Response Analytics</div>
+          <Table headers={['Operator', 'Assigned', 'Responded', 'Avg Time', 'Unresolved']}>
+            {operators.map((op, idx) => {
+              const assigned = allQueueItems.filter(qi => qi.assigneeUserId === op.id);
+              const responded = assigned.filter(qi => qi.status === 'done');
+              const unresolved = assigned.filter(qi => qi.status !== 'done').length;
+              return (
+                <tr key={op.id}>
+                  <Td>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Avatar initials={op.initials} colorIndex={op.avatarColor} size={20} />
+                      <span style={{ fontWeight: 500 }}>{op.name}</span>
+                    </div>
+                  </Td>
+                  <Td>{assigned.length}</Td>
+                  <Td>{responded.length}</Td>
+                  <Td>{avgResponseTimes[idx % avgResponseTimes.length]}</Td>
+                  <Td style={{ color: unresolved > 0 ? 'var(--r)' : undefined, fontWeight: unresolved > 0 ? 600 : 400 }}>
+                    {unresolved}
+                  </Td>
+                </tr>
+              );
+            })}
+            {operators.length === 0 && (
+              <tr>
+                <Td style={{ textAlign: 'center', color: 'var(--t3)' }}>No operators found</Td>
+                <Td>{''}</Td>
+                <Td>{''}</Td>
+                <Td>{''}</Td>
+                <Td>{''}</Td>
+              </tr>
+            )}
+          </Table>
+        </Card>
+
+        {/* Campaign cards */}
         <div>
           {campaigns.map(c => (
             <CampaignCard

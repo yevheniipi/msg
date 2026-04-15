@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, DEFAULT_PAGE } from '@/context/AuthContext';
-import { getSpaces, getSpaceParticipants } from '@/data/spaces';
-import { getThreads } from '@/data/threads';
+import { useOverlay } from '@/context/OverlayContext';
+import { getSpaces, getSpaceParticipants, createSpace } from '@/data/spaces';
+import { getThreads, createThread } from '@/data/threads';
 import { getQueueItems } from '@/data/queue';
-import { PageTitle, PageSubtitle, Pill, Button, Card } from '@/components/ui/index';
+import { PageTitle, PageSubtitle, Pill, Button, Card, Input, TextArea, FormLabel, ChipInput } from '@/components/ui/index';
 import type { Space } from '@/config/types';
 
 function formatTime(iso: string): string {
@@ -208,6 +209,79 @@ export default function DealsPage() {
   }
 
   // ── Admin view (default) ──
+  return <AdminDealsView dealSpaces={dealSpaces} />;
+}
+
+function AdminDealsView({ dealSpaces }: { dealSpaces: Space[] }) {
+  const router = useRouter();
+  const { currentEntity, refreshStore } = useAuth();
+  const { showOverlay } = useOverlay();
+
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [prospectName, setProspectName] = useState('');
+  const [prospectEmail, setProspectEmail] = useState('');
+  const [spaceTitle, setSpaceTitle] = useState('');
+  const [introMessage, setIntroMessage] = useState('');
+  const [funds, setFunds] = useState<string[]>(['Meridian Partners']);
+  const [channels, setChannels] = useState<string[]>(['#general']);
+
+  const handleNameBlur = () => {
+    if (prospectName.trim() && !spaceTitle) {
+      setSpaceTitle(`Opportunities for ${prospectName.trim()}`);
+    }
+  };
+
+  const handleCreate = () => {
+    if (!prospectName.trim() || !currentEntity) return;
+
+    const title = spaceTitle.trim() || `Opportunities for ${prospectName.trim()}`;
+
+    const newSpace = createSpace({
+      type: 'deal_review',
+      title,
+      status: 'active',
+      metadata: {
+        counterpartyEntityId: undefined,
+        stage: 'Intro',
+        tags: funds,
+      },
+      participantIds: [{
+        type: 'entity',
+        id: currentEntity.id,
+        role: 'owner',
+        joinedAt: new Date().toISOString(),
+      }],
+    });
+
+    // Create #general thread
+    createThread({
+      spaceId: newSpace.id,
+      title: 'general',
+      type: 'general',
+      visibility: 'all_participants',
+      status: 'active',
+      followerUserIds: [],
+    });
+
+    // Create per-fund threads
+    funds.forEach(fund => {
+      createThread({
+        spaceId: newSpace.id,
+        title: `${fund.toLowerCase().replace(/\s+/g, '-')}-chat`,
+        type: 'workstream',
+        visibility: 'all_participants',
+        status: 'active',
+        followerUserIds: [],
+      });
+    });
+
+    refreshStore();
+
+    showOverlay('Creating Deal Space', `Setting up "${title}"...`, () => {
+      router.push(`/deals/${newSpace.id}`);
+    });
+  };
+
   return (
     <div style={{ height: '100%', overflowY: 'auto' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -215,8 +289,80 @@ export default function DealsPage() {
           <PageTitle>Deal Review</PageTitle>
           <PageSubtitle>Due diligence and investment review spaces</PageSubtitle>
         </div>
-        <Button variant="primary">+ New Deal Review</Button>
+        <Button variant="primary" onClick={() => setShowCreateForm(!showCreateForm)}>+ New Deal Review</Button>
       </div>
+
+      {showCreateForm && (
+        <Card style={{ marginBottom: 10 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>New Deal Review Space</div>
+
+          <div style={{ marginBottom: 8 }}>
+            <FormLabel>Prospect Name</FormLabel>
+            <Input
+              value={prospectName}
+              onChange={e => setProspectName(e.target.value)}
+              onBlur={handleNameBlur}
+              placeholder="Enter prospect name"
+              required
+            />
+          </div>
+
+          <div style={{ marginBottom: 8 }}>
+            <FormLabel>Prospect Email</FormLabel>
+            <Input
+              type="email"
+              value={prospectEmail}
+              onChange={e => setProspectEmail(e.target.value)}
+              placeholder="prospect@example.com"
+            />
+          </div>
+
+          <div style={{ marginBottom: 8 }}>
+            <FormLabel>Space Title</FormLabel>
+            <Input
+              value={spaceTitle}
+              onChange={e => setSpaceTitle(e.target.value)}
+              placeholder="Auto-fills from prospect name"
+            />
+          </div>
+
+          <div style={{ marginBottom: 8 }}>
+            <FormLabel>Intro Message</FormLabel>
+            <TextArea
+              value={introMessage}
+              onChange={e => setIntroMessage(e.target.value)}
+              placeholder="Write an introduction message..."
+            />
+          </div>
+
+          <div style={{ marginBottom: 8 }}>
+            <FormLabel>Fund Companies</FormLabel>
+            <ChipInput
+              chips={funds}
+              onAdd={v => setFunds([...funds, v])}
+              onRemove={i => setFunds(funds.filter((_, idx) => idx !== i))}
+              placeholder="Add fund..."
+              chipClass="fund"
+            />
+          </div>
+
+          <div style={{ marginBottom: 10 }}>
+            <FormLabel>Shared Channels</FormLabel>
+            <ChipInput
+              chips={channels}
+              onAdd={v => setChannels([...channels, v])}
+              onRemove={i => setChannels(channels.filter((_, idx) => idx !== i))}
+              placeholder="Add channel..."
+              chipClass="chan"
+            />
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+            <Button onClick={() => setShowCreateForm(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleCreate}>Create &amp; Invite</Button>
+          </div>
+        </Card>
+      )}
 
       <div>
         {dealSpaces.map(space => (
