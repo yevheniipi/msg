@@ -139,12 +139,103 @@ function MessageBubble({ message, replyMessage }: {
 
 // ── Participant Mobile View ──
 
+function ParticipantMessageBubble({ message, replyMessage }: {
+  message: Message;
+  replyMessage?: Message;
+}) {
+  const { getUserById, getEntityById, currentUser } = useAuth();
+
+  const author = getUserById(message.authorUserId);
+  const sentAsEntity = message.sentAsType === 'entity' ? getEntityById(message.sentAsId) : null;
+  const isOwn = message.authorUserId === currentUser?.id;
+  const isInternal = message.type === 'internal_note';
+  const isSystem = message.type === 'system';
+
+  if (isSystem) {
+    return (
+      <div style={{ textAlign: 'center', fontSize: 9, color: 'var(--t3)', padding: '4px 0', margin: '4px 0' }}>
+        {message.body}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      display: 'flex', flexDirection: isOwn ? 'row-reverse' : 'row',
+      gap: 8, marginBottom: 10, alignItems: 'flex-start',
+    }}>
+      <Avatar
+        initials={author?.initials ?? '?'}
+        colorIndex={author?.avatarColor ?? 1}
+        size={24}
+      />
+      <div style={{
+        maxWidth: '70%', minWidth: 120,
+        background: isInternal ? 'var(--aml)' : isOwn ? 'var(--al)' : 'var(--w)',
+        border: isInternal ? '1px solid var(--am)' : '1px solid var(--b2)',
+        borderRadius: 8, padding: '6px 10px',
+      }}>
+        {/* Sender with entity badge */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 2 }}>
+          {sentAsEntity && (
+            <Avatar initials={sentAsEntity.initials} colorIndex={sentAsEntity.avatarColor} size={14} />
+          )}
+          <span style={{ fontSize: 9, fontWeight: 600 }}>
+            {author?.name ?? 'Unknown'}
+          </span>
+          {sentAsEntity && (
+            <Pill variant="purple" style={{ marginLeft: 2 }}>{sentAsEntity.name}</Pill>
+          )}
+          {isInternal && (
+            <Pill variant="pending" style={{ marginLeft: 2 }}>Internal</Pill>
+          )}
+        </div>
+
+        {/* Reply quote */}
+        {replyMessage && (
+          <div style={{
+            background: 'var(--bg)', borderLeft: '2px solid var(--t3)',
+            padding: '3px 6px', marginBottom: 4, borderRadius: 2,
+            fontSize: 9, fontStyle: 'italic', color: 'var(--t2)',
+          }}>
+            {replyMessage.body.slice(0, 80)}{replyMessage.body.length > 80 ? '...' : ''}
+          </div>
+        )}
+
+        {/* Body */}
+        <div style={{ fontSize: 11, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+          {message.body}
+        </div>
+
+        {/* Attachments */}
+        {message.attachments && message.attachments.length > 0 && (
+          <div style={{ marginTop: 3 }}>
+            {message.attachments.map(att => (
+              <div key={att.id} style={{
+                padding: 3, background: 'var(--bg)', borderRadius: 4, fontSize: 8, marginTop: 2,
+              }}>
+                {att.type === 'file' ? 'PDF' : att.type} &middot; {att.name}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Time */}
+        <div style={{ fontSize: 7, color: 'var(--t3)', marginTop: 3, textAlign: 'right' }}>
+          {formatTimeFull(message.createdAt)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
   const router = useRouter();
   const { currentUser, currentEntity, getUserById, getEntityById, storeVersion, refreshStore } = useAuth();
 
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [composerText, setComposerText] = useState('');
+  const [isInternalNote, setIsInternalNote] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const space = useMemo(() => getSpace(projectId), [projectId, storeVersion]);
@@ -181,7 +272,9 @@ function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
     }
   }, [threads, selectedThreadId]);
 
-  const isAnnouncementChannel = selectedThread?.type === 'announcements';
+  const isAnnouncementChannel = selectedThread
+    ? selectedThread.type === 'announcements' || selectedThread.title.toLowerCase().includes('announcement')
+    : false;
 
   const handleSendMessage = () => {
     if (!composerText.trim() || !selectedThread || !currentUser || !currentEntity || isAnnouncementChannel) return;
@@ -191,7 +284,7 @@ function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
       sentAsType: 'entity',
       sentAsId: currentEntity.id,
       body: composerText.trim(),
-      type: 'external',
+      type: isInternalNote ? 'internal_note' : 'external',
     });
     setComposerText('');
     refreshStore();
@@ -221,7 +314,7 @@ function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
         {threads.map((t) => (
           <div
             key={t.id}
-            onClick={() => setSelectedThreadId(t.id)}
+            onClick={() => { setSelectedThreadId(t.id); setIsInternalNote(false); }}
             style={{
               padding: '6px 12px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap',
               borderBottom: `2px solid ${t.id === selectedThreadId ? 'var(--a)' : 'transparent'}`,
@@ -234,12 +327,22 @@ function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
         ))}
       </div>
 
+      {/* Thread header with read-only pill for announcements */}
+      {selectedThread && isAnnouncementChannel && (
+        <div style={{
+          padding: '6px 0', display: 'flex', alignItems: 'center', gap: 6,
+        }}>
+          <Pill variant="danger">Read-only</Pill>
+          <span style={{ fontSize: 9, color: 'var(--t3)' }}>Announcements channel</span>
+        </div>
+      )}
+
       {/* Messages area */}
       <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto', padding: '10px 0', minHeight: 0 }}>
         {selectedThread && messages.map(msg => {
           const replyMsg = msg.replyToMessageId ? messagesMap[msg.replyToMessageId] : undefined;
           return (
-            <MessageBubble
+            <ParticipantMessageBubble
               key={msg.id}
               message={msg}
               replyMessage={replyMsg}
@@ -271,31 +374,64 @@ function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
               This channel is read-only
             </div>
           ) : (
-            <div style={{ display: 'flex', gap: 6 }}>
-              <textarea
-                value={composerText}
-                onChange={e => setComposerText(e.target.value)}
-                placeholder="Message..."
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSendMessage();
-                  }
-                }}
-                style={{
-                  flex: 1, minHeight: 36, maxHeight: 80, border: '1px solid var(--b2)',
-                  borderRadius: 6, padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
-                  outline: 'none', resize: 'none', background: 'var(--w)',
-                }}
-              />
-              <Button
-                variant="primary"
-                onClick={handleSendMessage}
-                style={{ alignSelf: 'flex-end' }}
-              >
-                Send
-              </Button>
-            </div>
+            <>
+              {/* Reply vs Note toggle */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <div
+                  onClick={() => setIsInternalNote(false)}
+                  style={{
+                    fontSize: 10, padding: '3px 10px', borderRadius: 10, cursor: 'pointer',
+                    background: !isInternalNote ? 'var(--a)' : 'var(--bg)',
+                    color: !isInternalNote ? 'white' : 'var(--t2)',
+                    fontWeight: !isInternalNote ? 500 : 400,
+                  }}
+                >
+                  Reply
+                </div>
+                <div
+                  onClick={() => setIsInternalNote(true)}
+                  style={{
+                    fontSize: 10, padding: '3px 10px', borderRadius: 10, cursor: 'pointer',
+                    background: isInternalNote ? 'var(--am)' : 'var(--bg)',
+                    color: isInternalNote ? 'white' : 'var(--t2)',
+                    fontWeight: isInternalNote ? 500 : 400,
+                  }}
+                >
+                  Note
+                </div>
+                {isInternalNote && (
+                  <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>
+                    Only visible to your team
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <textarea
+                  value={composerText}
+                  onChange={e => setComposerText(e.target.value)}
+                  placeholder={isInternalNote ? 'Write an internal note...' : 'Message...'}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSendMessage();
+                    }
+                  }}
+                  style={{
+                    flex: 1, minHeight: 36, maxHeight: 80, border: '1px solid var(--b2)',
+                    borderRadius: 6, padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
+                    outline: 'none', resize: 'none',
+                    background: isInternalNote ? 'var(--aml)' : 'var(--w)',
+                  }}
+                />
+                <Button
+                  variant={isInternalNote ? 'default' : 'primary'}
+                  onClick={handleSendMessage}
+                  style={{ alignSelf: 'flex-end' }}
+                >
+                  {isInternalNote ? 'Add Note' : 'Send'}
+                </Button>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -307,8 +443,9 @@ function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
 
 function DefaultProjectDetailView({ projectId }: { projectId: string }) {
   const router = useRouter();
-  const { currentUser, currentEntity, getUserById, storeVersion, refreshStore } = useAuth();
+  const { currentUser, currentEntity, currentRole, getUserById, storeVersion, refreshStore } = useAuth();
   const { showToast } = useToast();
+  const isManagerReadOnly = currentRole === 'manager';
 
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [composerText, setComposerText] = useState('');
@@ -506,12 +643,14 @@ function DefaultProjectDetailView({ projectId }: { projectId: string }) {
             )}
           </div>
 
-          {/* New Thread button */}
-          <div style={{ padding: '8px 12px', borderTop: '1px solid var(--b)' }}>
-            <Button variant="primary" style={{ width: '100%', fontSize: 9 }}>
-              + New Thread
-            </Button>
-          </div>
+          {/* New Thread button (hidden for manager read-only) */}
+          {!isManagerReadOnly && (
+            <div style={{ padding: '8px 12px', borderTop: '1px solid var(--b)' }}>
+              <Button variant="primary" style={{ width: '100%', fontSize: 9 }}>
+                + New Thread
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* ── Right Panel ── */}
@@ -525,6 +664,9 @@ function DefaultProjectDetailView({ projectId }: { projectId: string }) {
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                   <span style={{ fontSize: 13, fontWeight: 600, flex: 1 }}>{selectedThread.title}</span>
+                  {isManagerReadOnly && (
+                    <Pill variant="pending">Read-only</Pill>
+                  )}
                   <Pill variant={(threadTypePillVariant[selectedThread.type] || 'active') as any}>
                     {selectedThread.type}
                   </Pill>
@@ -588,52 +730,61 @@ function DefaultProjectDetailView({ projectId }: { projectId: string }) {
                 )}
               </div>
 
-              {/* Composer */}
-              <div style={{
-                padding: '8px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 9, color: 'var(--t2)' }}>
-                    <input
-                      type="checkbox"
-                      checked={isInternalNote}
-                      onChange={e => setIsInternalNote(e.target.checked)}
+              {/* Composer (or read-only notice for managers) */}
+              {isManagerReadOnly ? (
+                <div style={{
+                  padding: '12px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
+                  textAlign: 'center', fontSize: 11, color: 'var(--t3)',
+                }}>
+                  Read-only &middot; Monitoring mode
+                </div>
+              ) : (
+                <div style={{
+                  padding: '8px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 9, color: 'var(--t2)' }}>
+                      <input
+                        type="checkbox"
+                        checked={isInternalNote}
+                        onChange={e => setIsInternalNote(e.target.checked)}
+                      />
+                      Internal note
+                    </label>
+                    {isInternalNote && (
+                      <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>
+                        Only visible to your team
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <textarea
+                      value={composerText}
+                      onChange={e => setComposerText(e.target.value)}
+                      placeholder={isInternalNote ? 'Write an internal note...' : 'Message...'}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendMessage();
+                        }
+                      }}
+                      style={{
+                        flex: 1, minHeight: 36, maxHeight: 80, border: '1px solid var(--b2)',
+                        borderRadius: 6, padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
+                        outline: 'none', resize: 'none',
+                        background: isInternalNote ? 'var(--aml)' : 'var(--w)',
+                      }}
                     />
-                    Internal note
-                  </label>
-                  {isInternalNote && (
-                    <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>
-                      Only visible to your team
-                    </span>
-                  )}
+                    <Button
+                      variant={isInternalNote ? 'default' : 'primary'}
+                      onClick={handleSendMessage}
+                      style={{ alignSelf: 'flex-end' }}
+                    >
+                      {isInternalNote ? 'Add Note' : 'Send'}
+                    </Button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <textarea
-                    value={composerText}
-                    onChange={e => setComposerText(e.target.value)}
-                    placeholder={isInternalNote ? 'Write an internal note...' : 'Message...'}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSendMessage();
-                      }
-                    }}
-                    style={{
-                      flex: 1, minHeight: 36, maxHeight: 80, border: '1px solid var(--b2)',
-                      borderRadius: 6, padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
-                      outline: 'none', resize: 'none',
-                      background: isInternalNote ? 'var(--aml)' : 'var(--w)',
-                    }}
-                  />
-                  <Button
-                    variant={isInternalNote ? 'default' : 'primary'}
-                    onClick={handleSendMessage}
-                    style={{ alignSelf: 'flex-end' }}
-                  >
-                    {isInternalNote ? 'Add Note' : 'Send'}
-                  </Button>
-                </div>
-              </div>
+              )}
             </>
           ) : (
             <div style={{

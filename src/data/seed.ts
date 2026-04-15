@@ -44,6 +44,7 @@ export function seedStore(): void {
     { id: 'ent-vertex', name: 'Vertex Capital', type: 'fund', avatarColor: 2, initials: 'VC' },
     { id: 'ent-eventco', name: 'EventCo', type: 'company', avatarColor: 4, initials: 'EC' },
     { id: 'ent-speaker', name: 'SpeakerBureau', type: 'company', avatarColor: 5, initials: 'SB' },
+    { id: 'ent-pinnacle', name: 'Pinnacle Capital', type: 'fund', avatarColor: 6, initials: 'PC' },
   ];
 
   // ============================
@@ -60,6 +61,7 @@ export function seedStore(): void {
     { id: 'user-john', name: 'John Smith', email: 'john@external.com', avatarColor: 4, initials: 'JS' },
     { id: 'user-lisa', name: 'Lisa Chen', email: 'lisa@eventco.com', avatarColor: 4, initials: 'LC' },
     { id: 'user-dkim', name: 'David Kim', email: 'dkim@speakerbureau.com', avatarColor: 5, initials: 'DK' },
+    { id: 'user-ryan', name: 'Ryan Torres', email: 'ryan@pinnaclecap.com', avatarColor: 6, initials: 'RT' },
   ];
 
   // ============================
@@ -76,6 +78,7 @@ export function seedStore(): void {
     { userId: 'user-john', entityId: 'ent-acme', role: 'member', groups: [] }, // external prospect linked loosely
     { userId: 'user-lisa', entityId: 'ent-eventco', role: 'admin', groups: ['events'] },
     { userId: 'user-dkim', entityId: 'ent-speaker', role: 'member', groups: ['speakers'] },
+    { userId: 'user-ryan', entityId: 'ent-pinnacle', role: 'member', groups: ['partners'] },
   ];
 
   // ============================
@@ -491,7 +494,8 @@ export function seedStore(): void {
     metadata: {
       counterpartyEntityId: 'ent-meridian',
       dealId: 'deal-meridian-iii',
-      stage: 'due_diligence',
+      introductionSpaceId: 'space-intro-john',
+      stage: 'Q&A',
       tags: ['fund-review', 'priority'],
     },
     participantIds: [
@@ -716,6 +720,315 @@ export function seedStore(): void {
     subtitle: 'Meridian Fund III Review',
     lastMessagePreview: 'Please provide your ESG policy...',
     counterpartyName: 'Meridian Partners',
+  });
+
+  // --------------------------------------------------------
+  // SCENARIO 3b: INTRODUCTION — John Smith
+  // --------------------------------------------------------
+  spaces.push({
+    id: 'space-intro-john',
+    type: 'introduction',
+    title: 'Introduction: John Smith',
+    status: 'active',
+    createdAt: daysAgo(25),
+    metadata: {
+      tags: ['introduction'],
+    },
+    participantIds: [
+      ep('ent-acme', 'owner'),
+      ep('user-john', 'member', 'user'),
+    ],
+  });
+
+  // ── Vertex RE Fund II — deal_review linked to introduction ──
+  const dealVertexId = 'space-deal-vertex';
+
+  spaces.push({
+    id: dealVertexId,
+    type: 'deal_review',
+    title: 'Vertex RE Fund II Review',
+    status: 'active',
+    createdAt: daysAgo(18),
+    metadata: {
+      counterpartyEntityId: 'ent-vertex',
+      dealId: 'deal-vertex-re-ii',
+      introductionSpaceId: 'space-intro-john',
+      stage: 'Intro',
+      tags: ['real-estate', 'fund-review'],
+    },
+    participantIds: [
+      ep('ent-acme', 'owner'),
+      ep('ent-vertex', 'member'),
+      ep('user-john', 'member', 'user'),
+    ],
+  });
+
+  // Vertex — Strategy Q&A thread
+  threads.push({
+    id: 'thread-vertex-strategy',
+    spaceId: dealVertexId,
+    title: 'Strategy',
+    type: 'qa',
+    visibility: 'all_participants',
+    status: 'active',
+    createdAt: daysAgo(17),
+    lastActivityAt: hoursAgo(6),
+    followerUserIds: ['user-jane', 'user-michael'],
+    qaCategory: 'Strategy',
+    qaOwnerUserId: 'user-michael',
+    qaStatus: 'in_review',
+  });
+  messages.push({
+    id: 'msg-vertex-strat-1',
+    threadId: 'thread-vertex-strategy',
+    authorUserId: 'user-jane',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'Could you walk us through the target geography mix and how it has evolved from Fund I?',
+    type: 'external',
+    createdAt: daysAgo(16),
+  });
+  messages.push({
+    id: 'msg-vertex-strat-2',
+    threadId: 'thread-vertex-strategy',
+    authorUserId: 'user-michael',
+    sentAsType: 'entity',
+    sentAsId: 'ent-vertex',
+    body: 'Fund II targets 60% US, 25% Europe, 15% APAC. Fund I was 80% US, so we are diversifying geographically while keeping core office and logistics.',
+    type: 'external',
+    createdAt: daysAgo(14),
+  });
+  messages.push({
+    id: 'msg-vertex-strat-3',
+    threadId: 'thread-vertex-strategy',
+    authorUserId: 'user-jane',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'What is the expected hold period for the APAC allocations?',
+    type: 'external',
+    createdAt: hoursAgo(6),
+  });
+
+  // Vertex — Terms Q&A thread
+  threads.push({
+    id: 'thread-vertex-terms',
+    spaceId: dealVertexId,
+    title: 'Terms',
+    type: 'qa',
+    visibility: 'all_participants',
+    status: 'active',
+    createdAt: daysAgo(15),
+    lastActivityAt: daysAgo(3),
+    followerUserIds: ['user-david', 'user-michael'],
+    qaCategory: 'Terms',
+    qaOwnerUserId: 'user-michael',
+    qaStatus: 'new',
+  });
+  messages.push({
+    id: 'msg-vertex-terms-1',
+    threadId: 'thread-vertex-terms',
+    authorUserId: 'user-david',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'Please confirm the management fee structure and any GP co-invest commitment.',
+    type: 'external',
+    createdAt: daysAgo(3),
+  });
+
+  // Vertex queue items
+  queueItems.push({
+    id: 'qi-vertex-strategy',
+    type: 'qa_question',
+    linkedThreadId: 'thread-vertex-strategy',
+    linkedSpaceId: dealVertexId,
+    entityId: 'ent-acme',
+    assigneeUserId: 'user-david',
+    status: 'open',
+    priority: 'normal',
+    tags: ['strategy'],
+    createdAt: hoursAgo(6),
+    updatedAt: hoursAgo(6),
+    title: 'Strategy — Hold period APAC',
+    subtitle: 'Vertex RE Fund II Review',
+    lastMessagePreview: 'What is the expected hold period for the APAC allocations?',
+    counterpartyName: 'Vertex Capital',
+  });
+  queueItems.push({
+    id: 'qi-vertex-terms',
+    type: 'qa_question',
+    linkedThreadId: 'thread-vertex-terms',
+    linkedSpaceId: dealVertexId,
+    entityId: 'ent-acme',
+    status: 'triage',
+    priority: 'normal',
+    tags: ['terms'],
+    createdAt: daysAgo(3),
+    updatedAt: daysAgo(3),
+    title: 'Terms — Fee structure',
+    subtitle: 'Vertex RE Fund II Review',
+    lastMessagePreview: 'Please confirm the management fee structure...',
+    counterpartyName: 'Vertex Capital',
+  });
+
+  // ── Pinnacle Growth IV — deal_review linked to introduction ──
+  const dealPinnacleId = 'space-deal-pinnacle';
+
+  spaces.push({
+    id: dealPinnacleId,
+    type: 'deal_review',
+    title: 'Pinnacle Growth IV Review',
+    status: 'active',
+    createdAt: daysAgo(12),
+    metadata: {
+      counterpartyEntityId: 'ent-pinnacle',
+      dealId: 'deal-pinnacle-iv',
+      introductionSpaceId: 'space-intro-john',
+      stage: 'IC',
+      tags: ['growth-equity', 'fund-review'],
+    },
+    participantIds: [
+      ep('ent-acme', 'owner'),
+      ep('ent-pinnacle', 'member'),
+      ep('user-john', 'member', 'user'),
+    ],
+  });
+
+  // Pinnacle — Performance Q&A thread
+  threads.push({
+    id: 'thread-pinnacle-perf',
+    spaceId: dealPinnacleId,
+    title: 'Performance',
+    type: 'qa',
+    visibility: 'all_participants',
+    status: 'active',
+    createdAt: daysAgo(11),
+    lastActivityAt: hoursAgo(4),
+    followerUserIds: ['user-jane', 'user-david', 'user-ryan'],
+    qaCategory: 'Performance',
+    qaOwnerUserId: 'user-ryan',
+    qaStatus: 'in_review',
+  });
+  messages.push({
+    id: 'msg-pinnacle-perf-1',
+    threadId: 'thread-pinnacle-perf',
+    authorUserId: 'user-david',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'Can you share the track record for Funds I-III including gross and net IRR, MOIC, and DPI?',
+    type: 'external',
+    createdAt: daysAgo(10),
+  });
+  messages.push({
+    id: 'msg-pinnacle-perf-2',
+    threadId: 'thread-pinnacle-perf',
+    authorUserId: 'user-ryan',
+    sentAsType: 'entity',
+    sentAsId: 'ent-pinnacle',
+    body: 'Fund I: 28% net IRR / 3.1x MOIC (fully realized). Fund II: 22% net IRR / 2.4x (70% realized). Fund III: 19% net IRR / 1.6x (early, 25% realized).',
+    type: 'external',
+    createdAt: daysAgo(8),
+  });
+  messages.push({
+    id: 'msg-pinnacle-perf-3',
+    threadId: 'thread-pinnacle-perf',
+    authorUserId: 'user-jane',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'What drove the step-down from Fund I to Fund III? Is it purely a function of fund size or are there market factors?',
+    type: 'external',
+    createdAt: hoursAgo(4),
+  });
+
+  // Pinnacle — Ops/Legal Q&A thread
+  threads.push({
+    id: 'thread-pinnacle-ops',
+    spaceId: dealPinnacleId,
+    title: 'Operations & Legal',
+    type: 'qa',
+    visibility: 'all_participants',
+    status: 'active',
+    createdAt: daysAgo(9),
+    lastActivityAt: daysAgo(1),
+    followerUserIds: ['user-david', 'user-ryan'],
+    qaCategory: 'Operations',
+    qaOwnerUserId: 'user-ryan',
+    qaStatus: 'answer_proposed',
+  });
+  messages.push({
+    id: 'msg-pinnacle-ops-1',
+    threadId: 'thread-pinnacle-ops',
+    authorUserId: 'user-david',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'Please provide details on the fund administrator, auditor, and legal counsel for Fund IV.',
+    type: 'external',
+    createdAt: daysAgo(8),
+  });
+  messages.push({
+    id: 'msg-pinnacle-ops-2',
+    threadId: 'thread-pinnacle-ops',
+    authorUserId: 'user-ryan',
+    sentAsType: 'entity',
+    sentAsId: 'ent-pinnacle',
+    body: 'Admin: Citco Fund Services. Auditor: PwC. Legal: Kirkland & Ellis. All have been with us since Fund II.',
+    type: 'external',
+    createdAt: daysAgo(1),
+  });
+
+  // Pinnacle — IC Memo thread
+  threads.push({
+    id: 'thread-pinnacle-ic',
+    spaceId: dealPinnacleId,
+    title: 'IC Memo',
+    type: 'qa',
+    visibility: 'restricted',
+    allowedEntityIds: ['ent-acme'],
+    status: 'active',
+    createdAt: daysAgo(5),
+    lastActivityAt: hoursAgo(8),
+    followerUserIds: ['user-jane', 'user-david'],
+    qaCategory: 'IC',
+    qaOwnerUserId: 'user-jane',
+    qaStatus: 'in_review',
+  });
+  messages.push({
+    id: 'msg-pinnacle-ic-1',
+    threadId: 'thread-pinnacle-ic',
+    authorUserId: 'user-david',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'Draft IC memo attached. Key risks flagged: concentration in healthcare vertical, key-man dependency on founding partner.',
+    type: 'internal_note',
+    createdAt: daysAgo(3),
+  });
+  messages.push({
+    id: 'msg-pinnacle-ic-2',
+    threadId: 'thread-pinnacle-ic',
+    authorUserId: 'user-jane',
+    sentAsType: 'entity',
+    sentAsId: 'ent-acme',
+    body: 'Good draft. Let\'s add a section on the co-investment pipeline — they mentioned 40% of deals have co-invest, which is a strong differentiator.',
+    type: 'internal_note',
+    createdAt: hoursAgo(8),
+  });
+
+  // Pinnacle queue items
+  queueItems.push({
+    id: 'qi-pinnacle-perf',
+    type: 'qa_question',
+    linkedThreadId: 'thread-pinnacle-perf',
+    linkedSpaceId: dealPinnacleId,
+    entityId: 'ent-acme',
+    assigneeUserId: 'user-jane',
+    status: 'open',
+    priority: 'high',
+    tags: ['performance', 'ic-prep'],
+    createdAt: hoursAgo(4),
+    updatedAt: hoursAgo(4),
+    title: 'Performance — IRR step-down',
+    subtitle: 'Pinnacle Growth IV Review',
+    lastMessagePreview: 'What drove the step-down from Fund I to Fund III?',
+    counterpartyName: 'Pinnacle Capital',
   });
 
   // --------------------------------------------------------

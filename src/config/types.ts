@@ -147,6 +147,7 @@ export interface SpaceMetadata {
   counterpartyEntityId?: string;
   dealId?: string;
   introductionId?: string;
+  introductionSpaceId?: string;
   stage?: string;
   tags?: string[];
   // Broadcast-specific

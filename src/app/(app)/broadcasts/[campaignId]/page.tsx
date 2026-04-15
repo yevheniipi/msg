@@ -11,6 +11,10 @@ import { getThreads } from '@/data/threads';
 import { Pill, Button, BackLink, Avatar, StatCard } from '@/components/ui/index';
 import { store } from '@/data/store';
 import type { BroadcastDelivery, QueueItem, Message, QueueStatus } from '@/config/types';
+import { BroadcastCard } from '@/components/chat/BroadcastCard';
+import { UserInfoPanel } from '@/components/chat/UserInfoPanel';
+import { ResolvedBanner } from '@/components/chat/ResolvedBanner';
+import { InviteOperator } from '@/components/chat/InviteOperator';
 
 // ── Helpers ──
 
@@ -62,6 +66,7 @@ function OperatorBroadcastView({ campaignId }: { campaignId: string }) {
   const [composerText, setComposerText] = useState('');
   const [composerMode, setComposerMode] = useState<'reply' | 'note'>('reply');
   const [showInfoPanel, setShowInfoPanel] = useState(true);
+  const [showInviteDropdown, setShowInviteDropdown] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // ── Data ──
@@ -188,6 +193,15 @@ function OperatorBroadcastView({ campaignId }: { campaignId: string }) {
     return getUserById(selectedDelivery.assigneeUserId)?.name ?? 'Unknown';
   }, [selectedDelivery, storeVersion]);
 
+  const isResolved = useMemo(() => {
+    if (!selectedDelivery) return false;
+    return selectedDelivery.queueStatus === 'done';
+  }, [selectedDelivery]);
+
+  const handleInvite = useCallback((userId: string) => {
+    showToast(`Invited operator to conversation`);
+  }, [showToast]);
+
   // ── Guard ──
 
   if (!campaign) {
@@ -228,6 +242,7 @@ function OperatorBroadcastView({ campaignId }: { campaignId: string }) {
               const isSelected = d.id === (selectedDelivery?.id);
               const status = getDeliveryStatus(d);
               const preview = getLastMessage(d);
+              const isDone = d.queueStatus === 'done';
 
               return (
                 <div
@@ -239,6 +254,8 @@ function OperatorBroadcastView({ campaignId }: { campaignId: string }) {
                     cursor: 'pointer',
                     borderLeft: isSelected ? '3px solid var(--a)' : '3px solid transparent',
                     background: isSelected ? 'var(--al)' : 'transparent',
+                    opacity: isDone ? 0.6 : 1,
+                    color: isDone ? 'var(--t3)' : undefined,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}>
@@ -280,46 +297,43 @@ function OperatorBroadcastView({ campaignId }: { campaignId: string }) {
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{getRecipientName(selectedDelivery)}</span>
                   <Pill variant="archived" style={{ marginLeft: 6 }}>Private</Pill>
                 </div>
-                <div
-                  onClick={() => setShowInfoPanel(!showInfoPanel)}
-                  style={{ cursor: 'pointer', fontSize: 16, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--b2)' }}
-                  title="Toggle info panel"
-                >
-                  ℹ️
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ position: 'relative' }}>
+                    <div
+                      onClick={() => setShowInviteDropdown(!showInviteDropdown)}
+                      style={{ cursor: 'pointer', fontSize: 14, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--b2)', fontWeight: 600 }}
+                      title="Invite operator"
+                    >
+                      +
+                    </div>
+                    {showInviteDropdown && currentEntity && (
+                      <InviteOperator
+                        entityId={currentEntity.id}
+                        onInvite={handleInvite}
+                        onClose={() => setShowInviteDropdown(false)}
+                      />
+                    )}
+                  </div>
+                  <div
+                    onClick={() => setShowInfoPanel(!showInfoPanel)}
+                    style={{ cursor: 'pointer', fontSize: 16, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--b2)' }}
+                    title="Toggle info panel"
+                  >
+                    {'\u2139\uFE0F'}
+                  </div>
                 </div>
               </div>
 
               {/* Messages area */}
-              <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+              <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', opacity: isResolved ? 0.85 : 1 }}>
                 {/* Broadcast context card */}
-                <div style={{
-                  background: 'var(--al)', border: '1px solid var(--b2)', borderRadius: 10, padding: 14,
-                  marginBottom: 14,
-                }}>
-                  <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--a)', textTransform: 'uppercase' as const, marginBottom: 2 }}>
-                    📡 Broadcast: {campaign.title}
-                  </div>
-                  <div style={{ fontSize: 10, color: 'var(--t2)', marginBottom: 6 }}>
-                    Sent {campaign.sentAt ? formatDate(campaign.sentAt) : 'N/A'} to {campaign.stats.sent} recipients
-                  </div>
-                  <div style={{ fontSize: 11, lineHeight: 1.5, whiteSpace: 'pre-wrap' as const, marginBottom: 6 }}>
-                    {campaign.templateBody}
-                  </div>
-                  {/* Show attachments from first message if any */}
-                  {messages[0]?.attachments && messages[0].attachments.length > 0 && (
-                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' as const }}>
-                      {messages[0].attachments.map(att => (
-                        <span key={att.id} style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 3,
-                          fontSize: 9, padding: '3px 8px', borderRadius: 4,
-                          background: 'var(--w)', border: '1px solid var(--b2)',
-                        }}>
-                          📄 {att.name}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <BroadcastCard
+                  title={campaign.title}
+                  sentDate={campaign.sentAt ?? campaign.createdAt}
+                  recipientCount={campaign.stats.sent}
+                  body={campaign.templateBody}
+                  attachments={messages[0]?.attachments?.map(att => ({ name: att.name }))}
+                />
 
                 {/* Regular messages */}
                 {messages.map(msg => {
@@ -338,66 +352,73 @@ function OperatorBroadcastView({ campaignId }: { campaignId: string }) {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Composer footer */}
-              <div style={{
-                padding: '8px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
-              }}>
-                {/* Reply / Note toggle */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 6 }}>
-                  <Button
-                    onClick={() => setComposerMode('reply')}
-                    variant={composerMode === 'reply' ? 'primary' : 'default'}
-                    style={{ fontSize: 9, height: 24, padding: '0 10px' }}
-                  >
-                    Reply
-                  </Button>
-                  <Button
-                    onClick={() => setComposerMode('note')}
-                    variant="default"
-                    style={{
-                      fontSize: 9, height: 24, padding: '0 10px',
-                      ...(composerMode === 'note' ? { background: 'var(--am)', color: 'white', borderColor: 'var(--am)' } : {}),
-                    }}
-                  >
-                    Note
-                  </Button>
-                  {composerMode === 'note' && (
-                    <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>
-                      Not visible to investor
-                    </span>
-                  )}
+              {/* Composer footer or Resolved banner */}
+              {isResolved ? (
+                <ResolvedBanner
+                  resolvedDate={selectedDelivery.lastReplyAt ?? selectedDelivery.deliveredAt}
+                  resolvedBy={assigneeName}
+                />
+              ) : (
+                <div style={{
+                  padding: '8px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
+                }}>
+                  {/* Reply / Note toggle */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 6 }}>
+                    <Button
+                      onClick={() => setComposerMode('reply')}
+                      variant={composerMode === 'reply' ? 'primary' : 'default'}
+                      style={{ fontSize: 9, height: 24, padding: '0 10px' }}
+                    >
+                      Reply
+                    </Button>
+                    <Button
+                      onClick={() => setComposerMode('note')}
+                      variant="default"
+                      style={{
+                        fontSize: 9, height: 24, padding: '0 10px',
+                        ...(composerMode === 'note' ? { background: 'var(--am)', color: 'white', borderColor: 'var(--am)' } : {}),
+                      }}
+                    >
+                      Note
+                    </Button>
+                    {composerMode === 'note' && (
+                      <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>
+                        Not visible to investor
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <textarea
+                      value={composerText}
+                      onChange={e => setComposerText(e.target.value)}
+                      placeholder={composerMode === 'note' ? 'Write note (not visible to investor)...' : 'Reply to investor...'}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendMessage();
+                        }
+                      }}
+                      style={{
+                        flex: 1, minHeight: 36, maxHeight: 80, borderRadius: 6,
+                        padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
+                        outline: 'none', resize: 'none' as const,
+                        border: composerMode === 'note' ? '1px solid var(--am)' : '1px solid var(--b2)',
+                        background: composerMode === 'note' ? 'var(--aml)' : 'var(--w)',
+                      }}
+                    />
+                    <Button
+                      variant={composerMode === 'note' ? 'default' : 'primary'}
+                      onClick={handleSendMessage}
+                      style={{
+                        alignSelf: 'flex-end',
+                        ...(composerMode === 'note' ? { background: 'var(--am)', color: 'white', borderColor: 'var(--am)' } : {}),
+                      }}
+                    >
+                      Send
+                    </Button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <textarea
-                    value={composerText}
-                    onChange={e => setComposerText(e.target.value)}
-                    placeholder={composerMode === 'note' ? 'Write note (not visible to investor)...' : 'Reply to investor...'}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSendMessage();
-                      }
-                    }}
-                    style={{
-                      flex: 1, minHeight: 36, maxHeight: 80, borderRadius: 6,
-                      padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
-                      outline: 'none', resize: 'none' as const,
-                      border: composerMode === 'note' ? '1px solid var(--am)' : '1px solid var(--b2)',
-                      background: composerMode === 'note' ? 'var(--aml)' : 'var(--w)',
-                    }}
-                  />
-                  <Button
-                    variant={composerMode === 'note' ? 'default' : 'primary'}
-                    onClick={handleSendMessage}
-                    style={{
-                      alignSelf: 'flex-end',
-                      ...(composerMode === 'note' ? { background: 'var(--am)', color: 'white', borderColor: 'var(--am)' } : {}),
-                    }}
-                  >
-                    Send
-                  </Button>
-                </div>
-              </div>
+              )}
             </>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--t3)', fontSize: 11 }}>
@@ -408,86 +429,25 @@ function OperatorBroadcastView({ campaignId }: { campaignId: string }) {
 
         {/* ── Right Panel: Info Panel (280px, collapsible) ── */}
         {showInfoPanel && selectedDelivery && recipientInfo && (
-          <div style={{
-            width: 280, minWidth: 280, borderLeft: '1px solid var(--b2)', background: 'var(--w)',
-            overflowY: 'auto', padding: '14px 12px',
-          }}>
-            {/* Recipient identity */}
-            <div style={{ textAlign: 'center', marginBottom: 16 }}>
-              <Avatar
-                initials={recipientInfo.initials}
-                colorIndex={recipientInfo.avatarColor}
-                size={48}
-                style={{ margin: '0 auto 8px' }}
-              />
-              <div style={{ fontSize: 13, fontWeight: 700 }}>{recipientInfo.name}</div>
-              {(recipientInfo.entity || recipientInfo.role) && (
-                <div style={{ fontSize: 10, color: 'var(--t2)' }}>
-                  {recipientInfo.entity}{recipientInfo.role ? ` · ${recipientInfo.role}` : ''}
-                </div>
-              )}
-              {recipientInfo.email && (
-                <div style={{ fontSize: 9, color: 'var(--t3)', marginTop: 2 }}>{recipientInfo.email}</div>
-              )}
-            </div>
-
-            {/* This Conversation */}
-            <div style={{ marginBottom: 16 }}>
-              <div style={{
-                fontSize: 8, fontWeight: 600, color: 'var(--t3)', textTransform: 'uppercase' as const,
-                letterSpacing: '.3px', marginBottom: 6,
-              }}>This Conversation</div>
-              <div style={{ fontSize: 10, marginBottom: 4 }}>
-                <span style={{ color: 'var(--t2)' }}>Broadcast: </span>
-                <span style={{ fontWeight: 500 }}>{campaign.title}</span>
-              </div>
-              <div style={{ fontSize: 10, marginBottom: 4 }}>
-                <span style={{ color: 'var(--t2)' }}>Started: </span>
-                <span>{selectedDelivery.deliveredAt ? formatDate(selectedDelivery.deliveredAt) : 'N/A'}</span>
-              </div>
-              <div style={{ fontSize: 10, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ color: 'var(--t2)' }}>Status: </span>
-                <Pill variant={getDeliveryStatus(selectedDelivery) === 'resolved' ? 'success' : 'active'}>
-                  {getDeliveryStatus(selectedDelivery)}
-                </Pill>
-              </div>
-              <div style={{ fontSize: 10 }}>
-                <span style={{ color: 'var(--t2)' }}>Operator: </span>
-                <span>{assigneeName}</span>
-              </div>
-            </div>
-
-            {/* Previous Chats */}
-            <div style={{ marginBottom: 16 }}>
-              <div style={{
-                fontSize: 8, fontWeight: 600, color: 'var(--t3)', textTransform: 'uppercase' as const,
-                letterSpacing: '.3px', marginBottom: 6,
-              }}>Previous Chats</div>
-              {previousChats.length > 0 ? previousChats.map(d => (
-                <div key={d.id} style={{
-                  padding: '4px 0', fontSize: 10, borderBottom: '1px solid var(--b)',
-                }}>
-                  <span style={{ color: 'var(--t2)' }}>Resolved thread</span>
-                  <span style={{ fontSize: 8, color: 'var(--t3)', marginLeft: 4 }}>
-                    {d.deliveredAt ? formatTime(d.deliveredAt) : ''}
-                  </span>
-                </div>
-              )) : (
-                <div style={{ fontSize: 9, color: 'var(--t3)' }}>No previous chats</div>
-              )}
-            </div>
-
-            {/* Internal Notes */}
-            <div>
-              <div style={{
-                fontSize: 8, fontWeight: 600, color: 'var(--t3)', textTransform: 'uppercase' as const,
-                letterSpacing: '.3px', marginBottom: 6,
-              }}>Internal Notes</div>
-              <div style={{ fontSize: 10, color: 'var(--t2)' }}>
-                {internalNoteCount} note{internalNoteCount !== 1 ? 's' : ''} in this thread
-              </div>
-            </div>
-          </div>
+          <UserInfoPanel
+            user={selectedDelivery.recipientType === 'user' ? getUserById(selectedDelivery.recipientId) ?? null : null}
+            entity={selectedDelivery.recipientType === 'user'
+              ? (() => { const mem = store.memberships.find((m: any) => m.userId === selectedDelivery.recipientId); return mem ? getEntityById(mem.entityId) ?? null : null; })()
+              : getEntityById(selectedDelivery.recipientId) ?? null
+            }
+            threadInfo={{
+              broadcastName: campaign.title,
+              startedDate: selectedDelivery.deliveredAt ? formatDate(selectedDelivery.deliveredAt) : 'N/A',
+              status: getDeliveryStatus(selectedDelivery),
+              assignee: assigneeName,
+            }}
+            previousChats={previousChats.map(d => ({
+              title: 'Resolved thread',
+              status: 'resolved',
+            }))}
+            noteCount={internalNoteCount}
+            onClose={() => setShowInfoPanel(false)}
+          />
         )}
       </div>
     </div>

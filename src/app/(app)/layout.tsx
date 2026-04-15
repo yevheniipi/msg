@@ -14,11 +14,16 @@ const SIDEBAR_CONFIG: Record<Role, { label: string; items: { id: string; icon: s
   admin: {
     label: 'Admin',
     items: [
+      { id: 'dashboard', icon: 'chart', label: 'Dashboard', path: '/dashboard' },
       { id: 'inbox', icon: 'inbox', label: 'Inbox', path: '/inbox', badge: true },
-      { id: 'spaces', icon: 'msg', label: 'Spaces', path: '/spaces' },
       { id: 'broadcasts', icon: 'radio', label: 'Broadcasts', path: '/broadcasts' },
       { id: 'deals', icon: 'shield', label: 'Deals', path: '/deals' },
+      { id: 'introductions', icon: 'users', label: 'Introductions', path: '/introductions' },
       { id: 'projects', icon: 'folder', label: 'Projects', path: '/projects' },
+      { id: 'spaces', icon: 'msg', label: 'Spaces', path: '/spaces' },
+      { id: 'contacts', icon: 'users', label: 'Contacts', path: '/contacts' },
+      { id: 'team', icon: 'users', label: 'Team', path: '/team' },
+      { id: 'approvals', icon: 'check', label: 'Approvals', path: '/approvals' },
       { id: 'followed', icon: 'check', label: 'Followed', path: '/followed' },
       { id: 'settings', icon: 'users', label: 'Settings', path: '/settings' },
     ],
@@ -26,10 +31,13 @@ const SIDEBAR_CONFIG: Record<Role, { label: string; items: { id: string; icon: s
   manager: {
     label: 'Manager',
     items: [
+      { id: 'dashboard', icon: 'chart', label: 'Dashboard', path: '/dashboard' },
       { id: 'inbox', icon: 'inbox', label: 'Inbox', path: '/inbox', badge: true },
       { id: 'broadcasts', icon: 'radio', label: 'Broadcasts', path: '/broadcasts' },
       { id: 'projects', icon: 'folder', label: 'Projects', path: '/projects' },
       { id: 'deals', icon: 'shield', label: 'Deals', path: '/deals' },
+      { id: 'team', icon: 'users', label: 'Team', path: '/team' },
+      { id: 'approvals', icon: 'check', label: 'Approvals', path: '/approvals' },
       { id: 'followed', icon: 'check', label: 'Followed', path: '/followed' },
       { id: 'settings', icon: 'users', label: 'Settings', path: '/settings' },
     ],
