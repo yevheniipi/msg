@@ -6,6 +6,17 @@ import { ROLES } from '@/config/roles';
 import { NAVIGATION } from '@/config/navigation';
 import { Role } from '@/config/types';
 import { getIcon } from '@/components/icons/Icons';
+import { store } from '@/data/store';
+import { seedStore } from '@/data/seed';
+
+const ROLE_TO_USER: Record<Role, { userId: string; entityId: string }> = {
+  admin:       { userId: 'user-jane',  entityId: 'ent-acme' },
+  manager:     { userId: 'user-david', entityId: 'ent-acme' },
+  operator:    { userId: 'user-alex',  entityId: 'ent-acme' },
+  prospect:    { userId: 'user-john',  entityId: 'ent-acme' },
+  investor:    { userId: 'user-sarah', entityId: 'ent-meridian' },
+  participant: { userId: 'user-lisa',  entityId: 'ent-eventco' },
+};
 
 export function Sidebar({ role }: { role: Role }) {
   const pathname = usePathname();
@@ -35,6 +46,25 @@ export function Sidebar({ role }: { role: Role }) {
           }[role]}
         </p>
       </div>
+
+      {/* Link to full messaging platform */}
+      <button
+        onClick={() => {
+          if (store.entities.length === 0) seedStore();
+          const mapping = ROLE_TO_USER[role];
+          store.currentUserId = mapping.userId;
+          store.currentEntityId = mapping.entityId;
+          router.push('/inbox');
+        }}
+        style={{
+          margin: '0 10px 6px', background: 'var(--a)', color: 'white',
+          border: 'none', borderRadius: 6, height: 28, fontSize: 10,
+          fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+        }}
+      >
+        Open Messaging Platform →
+      </button>
 
       {role === 'admin' && (
         <button

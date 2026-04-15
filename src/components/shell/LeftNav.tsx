@@ -94,7 +94,7 @@ export function LeftNav() {
         }}>Quick access</div>
 
         <div
-          onClick={() => router.push('/app/settings')}
+          onClick={() => router.push('/settings')}
           style={{
             height: 30, padding: '0 14px', display: 'flex', alignItems: 'center',
             gap: 8, fontSize: 11, cursor: 'pointer', color: 'var(--t2)',
