@@ -3,8 +3,10 @@
 import React, { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { getStore } from '@/data/store';
 import { getQueueItems, getQueueStats } from '@/data/queue';
-import { PageTitle, PageSubtitle, Tabs, Pill } from '@/components/ui/index';
+import { getMessages } from '@/data/messages';
+import { PageTitle, PageSubtitle, Tabs, Pill, Avatar, Card } from '@/components/ui/index';
 import type { QueueItem, QueueStatus } from '@/config/types';
 
 type TabFilter = 'all' | 'assigned_to_me' | 'unassigned' | 'mentions';
@@ -51,10 +53,111 @@ function formatTime(dateStr: string): string {
   return `${diffDay}d`;
 }
 
-export default function InboxPage() {
+// ── Investor Inbox View ──
+
+function InvestorInboxView() {
   const router = useRouter();
-  const { currentUser, currentEntity, getUserById } = useAuth();
-  const [activeTab, setActiveTab] = useState(0);
+  const { currentUser, currentEntity, getEntityById, storeVersion } = useAuth();
+  const store = getStore();
+
+  const deliveryConversations = useMemo(() => {
+    if (!currentUser || !currentEntity) return [];
+
+    // Find delivery threads where recipient matches current user or entity
+    const deliveries = store.deliveries.filter(
+      (d) => d.recipientId === currentUser.id || d.recipientId === currentEntity.id
+    );
+
+    return deliveries.map((delivery) => {
+      const thread = store.threads.find((t) => t.id === delivery.deliveryThreadId);
+      const campaign = store.campaigns.find((c) => c.id === delivery.campaignId);
+      const senderEntity = campaign ? getEntityById(campaign.senderEntityId) : null;
+      const msgs = thread ? getMessages(thread.id) : [];
+      const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+      const hasReply = delivery.lastReplyAt != null;
+
+      return {
+        delivery,
+        thread,
+        campaign,
+        senderEntity,
+        lastMsg,
+        hasReply,
+      };
+    }).filter((c) => c.thread != null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, currentEntity, storeVersion]);
+
+  return (
+    <div style={{ maxWidth: 400, margin: '0 auto' }}>
+      <PageTitle>Inbox</PageTitle>
+      <PageSubtitle>{deliveryConversations.length} conversation{deliveryConversations.length !== 1 ? 's' : ''}</PageSubtitle>
+
+      {deliveryConversations.length === 0 && (
+        <div style={{ textAlign: 'center', padding: 30, color: 'var(--t3)', fontSize: 11 }}>
+          No messages yet
+        </div>
+      )}
+
+      {deliveryConversations.map((conv) => {
+        const { delivery, thread, campaign, senderEntity, lastMsg, hasReply } = conv;
+        if (!thread) return null;
+
+        return (
+          <Card
+            key={delivery.id}
+            onClick={() => router.push(`/spaces/${thread.spaceId}/threads/${thread.id}`)}
+            style={{ cursor: 'pointer' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {senderEntity && (
+                <Avatar
+                  initials={senderEntity.initials}
+                  colorIndex={senderEntity.avatarColor}
+                  size={32}
+                />
+              )}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 1 }}>
+                  {senderEntity?.name ?? 'Unknown'}
+                </div>
+                <div style={{ fontSize: 10, color: 'var(--t2)', marginBottom: 2 }}>
+                  {campaign?.title ?? 'Broadcast'}
+                </div>
+                {lastMsg && (
+                  <div style={{
+                    fontSize: 9, color: 'var(--t3)',
+                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  }}>
+                    {lastMsg.body.slice(0, 80)}{lastMsg.body.length > 80 ? '...' : ''}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3, flexShrink: 0 }}>
+                <Pill variant={hasReply ? 'success' : 'active'}>
+                  {hasReply ? 'Active' : 'New'}
+                </Pill>
+                <span style={{ fontSize: 8, color: 'var(--t3)' }}>
+                  {formatTime(thread.lastActivityAt)}
+                </span>
+              </div>
+            </div>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Default Queue Inbox View (admin/manager/operator) ──
+
+function QueueInboxView() {
+  const router = useRouter();
+  const { currentUser, currentEntity, currentRole, getUserById } = useAuth();
+  const [activeTab, setActiveTab] = useState(() => {
+    // Operator defaults to "Assigned to me"
+    return currentRole === 'operator' ? 1 : 0;
+  });
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
@@ -89,12 +192,13 @@ export default function InboxPage() {
     }
 
     return items;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allItems, activeTab, typeFilter, statusFilter, currentUser?.id]);
 
   const openCount = stats.triage + stats.open;
 
   return (
-    <div style={{ padding: 0 }}>
+    <div>
       <PageTitle>Inbox</PageTitle>
       <PageSubtitle>
         {openCount} open &middot; {stats.unassigned} unassigned &middot; {stats.pending} pending
@@ -120,7 +224,7 @@ export default function InboxPage() {
                 borderRadius: 10,
                 cursor: 'pointer',
                 background: typeFilter === key ? 'var(--a)' : 'var(--bg)',
-                color: typeFilter === key ? '#fff' : 'var(--t2)',
+                color: typeFilter === key ? 'white' : 'var(--t2)',
                 fontWeight: typeFilter === key ? 500 : 400,
               }}
             >
@@ -141,7 +245,7 @@ export default function InboxPage() {
                 borderRadius: 10,
                 cursor: 'pointer',
                 background: statusFilter === key ? 'var(--a)' : 'var(--bg)',
-                color: statusFilter === key ? '#fff' : 'var(--t2)',
+                color: statusFilter === key ? 'white' : 'var(--t2)',
                 fontWeight: statusFilter === key ? 500 : 400,
               }}
             >
@@ -169,13 +273,13 @@ export default function InboxPage() {
               style={{
                 background: 'var(--w)',
                 border: '1px solid var(--b2)',
-                borderRadius: 8,
-                padding: 10,
-                marginBottom: 6,
+                borderRadius: 6,
+                padding: '8px 10px',
+                marginBottom: 4,
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
-                gap: 10,
+                gap: 8,
               }}
             >
               {/* Type dot */}
@@ -195,7 +299,7 @@ export default function InboxPage() {
                   {item.title}
                 </div>
                 <div style={{ fontSize: 9, color: 'var(--t2)', marginBottom: 1 }}>
-                  {item.counterpartyName}{item.subtitle ? ` · ${item.subtitle}` : ''}
+                  {item.counterpartyName}{item.subtitle ? ` \u00b7 ${item.subtitle}` : ''}
                 </div>
                 {item.lastMessagePreview && (
                   <div
@@ -242,4 +346,16 @@ export default function InboxPage() {
       </div>
     </div>
   );
+}
+
+// ── Main Inbox Page (routes to correct view by role) ──
+
+export default function InboxPage() {
+  const { currentRole } = useAuth();
+
+  if (currentRole === 'investor') {
+    return <InvestorInboxView />;
+  }
+
+  return <QueueInboxView />;
 }

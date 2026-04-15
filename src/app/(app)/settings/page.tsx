@@ -10,7 +10,7 @@ export default function SettingsPage() {
   const router = useRouter();
 
   return (
-    <div style={{ padding: '16px 20px', overflowY: 'auto', height: '100%' }}>
+    <div style={{ overflowY: 'auto', height: '100%' }}>
       <PageTitle>Settings</PageTitle>
       <PageSubtitle>Switch user/entity for demo purposes</PageSubtitle>
 

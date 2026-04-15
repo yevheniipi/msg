@@ -27,6 +27,7 @@ export interface AppStore {
   // Current session
   currentUserId: string;
   currentEntityId: string;
+  currentRole: string;
 }
 
 function createEmptyStore(): AppStore {
@@ -42,6 +43,7 @@ function createEmptyStore(): AppStore {
     queueItems: [],
     currentUserId: '',
     currentEntityId: '',
+    currentRole: '',
   };
 }
 

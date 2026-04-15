@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/context/AuthContext';
-import { getCampaigns } from '@/data/broadcasts';
+import { useAuth, DEFAULT_PAGE } from '@/context/AuthContext';
+import { getCampaigns, getDeliveries } from '@/data/broadcasts';
 import { getQueueItems } from '@/data/queue';
 import { PageTitle, PageSubtitle, Pill, Button, Card } from '@/components/ui/index';
 import type { BroadcastCampaign } from '@/config/types';
@@ -18,6 +18,8 @@ const statusPillVariant: Record<string, 'active' | 'success' | 'pending' | 'arch
   sent: 'active',
   completed: 'success',
 };
+
+// ── Admin/Manager Campaign Card ──
 
 function CampaignCard({ campaign, onClick }: { campaign: BroadcastCampaign; onClick: () => void }) {
   const { currentEntity, storeVersion } = useAuth();
@@ -85,9 +87,68 @@ function CampaignCard({ campaign, onClick }: { campaign: BroadcastCampaign; onCl
   );
 }
 
+// ── Operator Campaign Card ──
+
+function OperatorCampaignCard({ campaign, onClick }: { campaign: BroadcastCampaign; onClick: () => void }) {
+  const { currentUser, currentEntity, storeVersion } = useAuth();
+
+  const deliveries = useMemo(() => {
+    return getDeliveries(campaign.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaign.id, storeVersion]);
+
+  const assignedCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return deliveries.filter(d => d.assigneeUserId === currentUser.id).length;
+  }, [deliveries, currentUser]);
+
+  const queueItems = useMemo(() => {
+    if (!currentEntity) return [];
+    return getQueueItems(currentEntity.id, { type: 'broadcast_reply' }).filter(
+      qi => qi.linkedSpaceId === campaign.spaceId
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentEntity, campaign.spaceId, storeVersion]);
+
+  // Count unread (triage + open assigned to me)
+  const unreadCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return queueItems.filter(qi =>
+      qi.assigneeUserId === currentUser.id && (qi.status === 'triage' || qi.status === 'open')
+    ).length;
+  }, [queueItems, currentUser]);
+
+  return (
+    <Card onClick={onClick} style={{ cursor: 'pointer', transition: 'box-shadow .1s' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>{campaign.title}</div>
+        <Pill variant={statusPillVariant[campaign.status] || 'active'}>{campaign.status}</Pill>
+      </div>
+      <div style={{ fontSize: 9, color: 'var(--t2)', marginBottom: 4 }}>
+        {assignedCount} assigned to you
+      </div>
+      {unreadCount > 0 && (
+        <div style={{ fontSize: 9 }}>
+          <span style={{ color: 'var(--r)', fontWeight: 500 }}>{unreadCount}</span>
+          <span style={{ color: 'var(--t2)' }}> unread</span>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ── Main Page ──
+
 export default function BroadcastsPage() {
   const router = useRouter();
-  const { currentEntity, storeVersion } = useAuth();
+  const { currentUser, currentEntity, currentRole, storeVersion } = useAuth();
+
+  // Redirect external roles
+  useEffect(() => {
+    if (currentRole && ['prospect', 'investor', 'participant'].includes(currentRole)) {
+      router.replace(DEFAULT_PAGE[currentRole] || '/inbox');
+    }
+  }, [currentRole, router]);
 
   const campaigns = useMemo(() => {
     if (!currentEntity) return [];
@@ -95,8 +156,84 @@ export default function BroadcastsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentEntity, storeVersion]);
 
+  // For operator: filter to campaigns where they have assigned deliveries
+  const operatorCampaigns = useMemo(() => {
+    if (currentRole !== 'operator' || !currentUser) return campaigns;
+    return campaigns.filter(c => {
+      const deliveries = getDeliveries(c.id);
+      // Show if operator has assigned deliveries OR if there are any unassigned
+      const hasAssigned = deliveries.some(d => d.assigneeUserId === currentUser.id);
+      const hasUnassigned = deliveries.some(d => !d.assigneeUserId);
+      return hasAssigned || hasUnassigned;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaigns, currentRole, currentUser, storeVersion]);
+
+  // Don't render for external roles (redirect is in progress)
+  if (currentRole && ['prospect', 'investor', 'participant'].includes(currentRole)) {
+    return null;
+  }
+
+  // ── Operator view ──
+  if (currentRole === 'operator') {
+    return (
+      <div style={{ height: '100%', overflowY: 'auto' }}>
+        <div style={{ marginBottom: 4 }}>
+          <PageTitle>My Broadcast Chats</PageTitle>
+          <PageSubtitle>Your assigned broadcast conversations</PageSubtitle>
+        </div>
+
+        <div>
+          {operatorCampaigns.map(c => (
+            <OperatorCampaignCard
+              key={c.id}
+              campaign={c}
+              onClick={() => router.push(`/broadcasts/${c.id}`)}
+            />
+          ))}
+          {operatorCampaigns.length === 0 && (
+            <div style={{ textAlign: 'center', padding: 40, color: 'var(--t3)', fontSize: 11 }}>
+              No broadcast chats assigned to you
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Manager view — same as admin but no New Broadcast button ──
+  if (currentRole === 'manager') {
+    return (
+      <div style={{ height: '100%', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 }}>
+          <div>
+            <PageTitle>Broadcasts</PageTitle>
+            <PageSubtitle>Campaign management</PageSubtitle>
+          </div>
+          {/* No New Broadcast button for manager */}
+        </div>
+
+        <div>
+          {campaigns.map(c => (
+            <CampaignCard
+              key={c.id}
+              campaign={c}
+              onClick={() => router.push(`/broadcasts/${c.id}`)}
+            />
+          ))}
+          {campaigns.length === 0 && (
+            <div style={{ textAlign: 'center', padding: 40, color: 'var(--t3)', fontSize: 11 }}>
+              No campaigns yet
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Admin view (default) ──
   return (
-    <div style={{ padding: '12px 16px', height: '100%', overflowY: 'auto' }}>
+    <div style={{ height: '100%', overflowY: 'auto' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 }}>
         <div>

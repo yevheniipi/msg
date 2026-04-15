@@ -146,7 +146,7 @@ export default function SpacesPage() {
   }, [activeTab, storeVersion]);
 
   return (
-    <div style={{ padding: '12px 16px', height: '100%', overflowY: 'auto' }}>
+    <div style={{ height: '100%', overflowY: 'auto' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 }}>
         <div>

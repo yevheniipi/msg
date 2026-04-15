@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/context/AuthContext';
+import { useAuth, DEFAULT_PAGE } from '@/context/AuthContext';
 import { getSpaces, getSpaceParticipants } from '@/data/spaces';
 import { getThreads } from '@/data/threads';
+import { getQueueItems } from '@/data/queue';
 import { PageTitle, PageSubtitle, Pill, Button, Card } from '@/components/ui/index';
 import type { Space } from '@/config/types';
 
@@ -27,6 +28,8 @@ const stagePillVariant: Record<string, string> = {
   Close: 'success',
 };
 
+// ── Admin/Manager Deal Card ──
+
 function DealCard({ space, onClick }: { space: Space; onClick: () => void }) {
   const participants = getSpaceParticipants(space.id);
   const threads = getThreads(space.id);
@@ -35,7 +38,6 @@ function DealCard({ space, onClick }: { space: Space; onClick: () => void }) {
     .filter(p => p.type === 'entity')
     .map(p => p.name);
 
-  // Count threads by qaStatus
   const qaStatusCounts: Record<string, number> = {};
   threads.forEach(t => {
     if (t.qaStatus) {
@@ -55,7 +57,6 @@ function DealCard({ space, onClick }: { space: Space; onClick: () => void }) {
 
   return (
     <Card onClick={onClick} style={{ cursor: 'pointer', transition: 'box-shadow .1s' }}>
-      {/* Title + Stage */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
         <div style={{ fontSize: 13, fontWeight: 700 }}>{space.title}</div>
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -66,12 +67,10 @@ function DealCard({ space, onClick }: { space: Space; onClick: () => void }) {
         </div>
       </div>
 
-      {/* Participants */}
       <div style={{ fontSize: 9, color: 'var(--t2)', marginBottom: 4 }}>
         {entityNames.length > 0 ? entityNames.join(', ') : 'No participants'}
       </div>
 
-      {/* Thread count + Q&A summary */}
       <div style={{ fontSize: 9, marginBottom: 6 }}>
         <span style={{ color: 'var(--t2)' }}>{threads.length} thread{threads.length !== 1 ? 's' : ''}</span>
         {qaSummaryParts.length > 0 && (
@@ -79,7 +78,6 @@ function DealCard({ space, onClick }: { space: Space; onClick: () => void }) {
         )}
       </div>
 
-      {/* Tags */}
       {tags.length > 0 && (
         <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
           {tags.map(tag => (
@@ -94,18 +92,124 @@ function DealCard({ space, onClick }: { space: Space; onClick: () => void }) {
   );
 }
 
+// ── Operator Deal Card (chat-style) ──
+
+function OperatorDealCard({ space, onClick }: { space: Space; onClick: () => void }) {
+  const threads = getThreads(space.id);
+  const participants = getSpaceParticipants(space.id);
+  const entityNames = participants.filter(p => p.type === 'entity').map(p => p.name);
+
+  const activeThreads = threads.filter(t => t.status === 'active').length;
+  const lastActivity = threads.length > 0
+    ? threads.sort((a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime())[0].lastActivityAt
+    : space.createdAt;
+
+  const stage = space.metadata.stage || '';
+
+  return (
+    <Card onClick={onClick} style={{ cursor: 'pointer', transition: 'box-shadow .1s' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>{space.title}</div>
+        <span style={{ fontSize: 8, color: 'var(--t3)' }}>{formatTime(lastActivity)}</span>
+      </div>
+      <div style={{ fontSize: 9, color: 'var(--t2)', marginBottom: 4 }}>
+        {entityNames.join(', ')}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        {stage && (
+          <Pill variant={(stagePillVariant[stage] || 'pending') as any}>{stage}</Pill>
+        )}
+        <span style={{ fontSize: 9, color: 'var(--t2)' }}>
+          {activeThreads} active thread{activeThreads !== 1 ? 's' : ''}
+        </span>
+      </div>
+    </Card>
+  );
+}
+
+// ── Main Page ──
+
 export default function DealsPage() {
   const router = useRouter();
-  const { storeVersion } = useAuth();
+  const { currentRole, storeVersion } = useAuth();
+
+  // Redirect non-allowed roles
+  useEffect(() => {
+    if (currentRole && ['prospect', 'investor', 'participant'].includes(currentRole)) {
+      router.replace(DEFAULT_PAGE[currentRole] || '/inbox');
+    }
+  }, [currentRole, router]);
 
   const dealSpaces = useMemo(() => {
     return getSpaces({ type: 'deal_review' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeVersion]);
 
+  // Don't render for external roles (redirect is in progress)
+  if (currentRole && ['prospect', 'investor', 'participant'].includes(currentRole)) {
+    return null;
+  }
+
+  // ── Operator view — "Prospect Chats" ──
+  if (currentRole === 'operator') {
+    return (
+      <div style={{ height: '100%', overflowY: 'auto' }}>
+        <div style={{ marginBottom: 4 }}>
+          <PageTitle>Prospect Chats</PageTitle>
+          <PageSubtitle>Deal-related conversations</PageSubtitle>
+        </div>
+
+        <div>
+          {dealSpaces.map(space => (
+            <OperatorDealCard
+              key={space.id}
+              space={space}
+              onClick={() => router.push(`/deals/${space.id}`)}
+            />
+          ))}
+          {dealSpaces.length === 0 && (
+            <div style={{ textAlign: 'center', padding: 40, color: 'var(--t3)', fontSize: 11 }}>
+              No deal conversations yet
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Manager view — same as admin but no create button ──
+  if (currentRole === 'manager') {
+    return (
+      <div style={{ height: '100%', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 }}>
+          <div>
+            <PageTitle>Deal Review</PageTitle>
+            <PageSubtitle>Due diligence and investment review spaces</PageSubtitle>
+          </div>
+          {/* No create button for manager */}
+        </div>
+
+        <div>
+          {dealSpaces.map(space => (
+            <DealCard
+              key={space.id}
+              space={space}
+              onClick={() => router.push(`/deals/${space.id}`)}
+            />
+          ))}
+          {dealSpaces.length === 0 && (
+            <div style={{ textAlign: 'center', padding: 40, color: 'var(--t3)', fontSize: 11 }}>
+              No deal review spaces yet
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Admin view (default) ──
   return (
-    <div style={{ padding: '12px 16px', height: '100%', overflowY: 'auto' }}>
-      {/* Header */}
+    <div style={{ height: '100%', overflowY: 'auto' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 }}>
         <div>
           <PageTitle>Deal Review</PageTitle>
@@ -114,7 +218,6 @@ export default function DealsPage() {
         <Button variant="primary">+ New Deal Review</Button>
       </div>
 
-      {/* Deal cards */}
       <div>
         {dealSpaces.map(space => (
           <DealCard

@@ -76,7 +76,7 @@ export default function NewBroadcastPage() {
   };
 
   return (
-    <div style={{ padding: '12px 16px', height: '100%', overflowY: 'auto' }}>
+    <div style={{ height: '100%', overflowY: 'auto' }}>
       <BackLink onClick={() => router.push('/broadcasts')}>← Back to Broadcasts</BackLink>
       <PageTitle>New Broadcast</PageTitle>
       <PageSubtitle style={{ marginBottom: 16 }}>Create and send a broadcast campaign</PageSubtitle>

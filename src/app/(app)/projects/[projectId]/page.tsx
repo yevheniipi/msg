@@ -137,10 +137,176 @@ function MessageBubble({ message, replyMessage }: {
 
 // ── Main Page ──
 
-export default function ProjectDetailPage() {
-  const params = useParams();
+// ── Participant Mobile View ──
+
+function ParticipantProjectDetailView({ projectId }: { projectId: string }) {
   const router = useRouter();
-  const projectId = params.projectId as string;
+  const { currentUser, currentEntity, getUserById, getEntityById, storeVersion, refreshStore } = useAuth();
+
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [composerText, setComposerText] = useState('');
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const space = useMemo(() => getSpace(projectId), [projectId, storeVersion]);
+
+  const threads = useMemo(() => {
+    if (!currentUser || !currentEntity) return [];
+    const all = getThreads(projectId);
+    return all.filter(t => canAccessThread(t.id, currentUser.id, currentEntity.id));
+  }, [projectId, currentUser, currentEntity, storeVersion]);
+
+  const selectedThread = useMemo(() => {
+    if (!selectedThreadId) return null;
+    return threads.find(t => t.id === selectedThreadId) || null;
+  }, [selectedThreadId, threads]);
+
+  const messages = useMemo(() => {
+    if (!selectedThread || !currentUser || !currentEntity) return [];
+    return getVisibleMessages(selectedThread.id, currentUser.id, currentEntity.id);
+  }, [selectedThread, currentUser, currentEntity, storeVersion]);
+
+  const messagesMap = useMemo(() => {
+    const map: Record<string, Message> = {};
+    messages.forEach(m => { map[m.id] = m; });
+    return map;
+  }, [messages]);
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+  }, [messages]);
+
+  useEffect(() => {
+    if (!selectedThreadId && threads.length > 0) {
+      setSelectedThreadId(threads[0].id);
+    }
+  }, [threads, selectedThreadId]);
+
+  const isAnnouncementChannel = selectedThread?.type === 'announcements';
+
+  const handleSendMessage = () => {
+    if (!composerText.trim() || !selectedThread || !currentUser || !currentEntity || isAnnouncementChannel) return;
+    sendMessage({
+      threadId: selectedThread.id,
+      authorUserId: currentUser.id,
+      sentAsType: 'entity',
+      sentAsId: currentEntity.id,
+      body: composerText.trim(),
+      type: 'external',
+    });
+    setComposerText('');
+    refreshStore();
+  };
+
+  if (!space || !currentUser || !currentEntity) {
+    return (
+      <div style={{ maxWidth: 400, margin: '0 auto', padding: 0 }}>
+        <BackLink onClick={() => router.push('/projects')}>{'\u2190'} Back to Projects</BackLink>
+        <div style={{ textAlign: 'center', padding: 40, color: 'var(--t3)', fontSize: 11 }}>
+          Project space not found
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ maxWidth: 400, margin: '0 auto', padding: 0, height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <BackLink onClick={() => router.push('/projects')}>{'\u2190'} Back to Projects</BackLink>
+      <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{space.title}</div>
+
+      {/* Channel tabs */}
+      <div style={{
+        display: 'flex', gap: 0, borderBottom: '1px solid var(--b)', marginBottom: 0,
+        overflowX: 'auto', flexShrink: 0,
+      }}>
+        {threads.map((t) => (
+          <div
+            key={t.id}
+            onClick={() => setSelectedThreadId(t.id)}
+            style={{
+              padding: '6px 12px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap',
+              borderBottom: `2px solid ${t.id === selectedThreadId ? 'var(--a)' : 'transparent'}`,
+              color: t.id === selectedThreadId ? 'var(--a)' : 'var(--t2)',
+              fontWeight: t.id === selectedThreadId ? 500 : 400,
+            }}
+          >
+            <span style={{ color: 'var(--t3)', fontWeight: 400 }}>#</span>{t.title}
+          </div>
+        ))}
+      </div>
+
+      {/* Messages area */}
+      <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto', padding: '10px 0', minHeight: 0 }}>
+        {selectedThread && messages.map(msg => {
+          const replyMsg = msg.replyToMessageId ? messagesMap[msg.replyToMessageId] : undefined;
+          return (
+            <MessageBubble
+              key={msg.id}
+              message={msg}
+              replyMessage={replyMsg}
+            />
+          );
+        })}
+        {selectedThread && messages.length === 0 && (
+          <div style={{ textAlign: 'center', padding: 20, color: 'var(--t3)', fontSize: 10 }}>
+            No messages yet
+          </div>
+        )}
+        {!selectedThread && (
+          <div style={{ textAlign: 'center', padding: 20, color: 'var(--t3)', fontSize: 10 }}>
+            Select a channel above
+          </div>
+        )}
+      </div>
+
+      {/* Composer / read-only footer */}
+      {selectedThread && (
+        <div style={{
+          padding: '8px 0', borderTop: '1px solid var(--b2)', flexShrink: 0,
+        }}>
+          {isAnnouncementChannel ? (
+            <div style={{
+              padding: '10px 12px', background: 'var(--bg)', borderRadius: 6,
+              fontSize: 10, color: 'var(--t3)', textAlign: 'center',
+            }}>
+              This channel is read-only
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 6 }}>
+              <textarea
+                value={composerText}
+                onChange={e => setComposerText(e.target.value)}
+                placeholder="Message..."
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendMessage();
+                  }
+                }}
+                style={{
+                  flex: 1, minHeight: 36, maxHeight: 80, border: '1px solid var(--b2)',
+                  borderRadius: 6, padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
+                  outline: 'none', resize: 'none', background: 'var(--w)',
+                }}
+              />
+              <Button
+                variant="primary"
+                onClick={handleSendMessage}
+                style={{ alignSelf: 'flex-end' }}
+              >
+                Send
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Default admin/manager/operator View ──
+
+function DefaultProjectDetailView({ projectId }: { projectId: string }) {
+  const router = useRouter();
   const { currentUser, currentEntity, getUserById, storeVersion, refreshStore } = useAuth();
   const { showToast } = useToast();
 
@@ -222,7 +388,7 @@ export default function ProjectDetailPage() {
   if (!space || !currentUser || !currentEntity) {
     return (
       <div style={{ padding: '12px 16px' }}>
-        <BackLink onClick={() => router.push('/projects')}>← Back to Projects</BackLink>
+        <BackLink onClick={() => router.push('/projects')}>{'\u2190'} Back to Projects</BackLink>
         <div style={{ textAlign: 'center', padding: 40, color: 'var(--t3)', fontSize: 11 }}>
           Project space not found
         </div>
@@ -240,7 +406,7 @@ export default function ProjectDetailPage() {
       <div style={{
         padding: '6px 16px', borderBottom: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
       }}>
-        <BackLink onClick={() => router.push('/projects')}>← Back to Projects</BackLink>
+        <BackLink onClick={() => router.push('/projects')}>{'\u2190'} Back to Projects</BackLink>
       </div>
 
       {/* Two-column layout */}
@@ -481,4 +647,18 @@ export default function ProjectDetailPage() {
       </div>
     </div>
   );
+}
+
+// ── Main Page (routes by role) ──
+
+export default function ProjectDetailPage() {
+  const params = useParams();
+  const projectId = params.projectId as string;
+  const { currentRole } = useAuth();
+
+  if (currentRole === 'participant') {
+    return <ParticipantProjectDetailView projectId={projectId} />;
+  }
+
+  return <DefaultProjectDetailView projectId={projectId} />;
 }

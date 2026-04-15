@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useAuth } from '@/context/AuthContext';
+import { useAuth, DEFAULT_PAGE } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { getSpace, getSpaceParticipants } from '@/data/spaces';
 import { getThreads, followThread, unfollowThread, isFollowing, canAccessThread } from '@/data/threads';
@@ -137,16 +137,237 @@ function MessageBubble({ message, replyMessage }: {
   );
 }
 
-// ── Main Page ──
+// ══════════════════════════════════════════════════════════════
+// OPERATOR DEAL VIEW — chat-style for deal threads
+// ══════════════════════════════════════════════════════════════
 
-export default function DealDetailPage() {
-  const params = useParams();
+function OperatorDealView({ dealId }: { dealId: string }) {
   const router = useRouter();
-  const dealId = params.dealId as string;
   const { currentUser, currentEntity, getUserById, getEntityById, storeVersion, refreshStore } = useAuth();
   const { showToast } = useToast();
 
-  const [leftTab, setLeftTab] = useState(0); // 0=Q&A, 1=Threads, 2=Timeline
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [composerText, setComposerText] = useState('');
+  const [composerMode, setComposerMode] = useState<'reply' | 'note'>('reply');
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const space = useMemo(() => getSpace(dealId), [dealId, storeVersion]);
+  const participants = useMemo(() => getSpaceParticipants(dealId), [dealId, storeVersion]);
+
+  const allThreads = useMemo(() => {
+    if (!currentUser || !currentEntity) return [];
+    const threads = getThreads(dealId);
+    return threads.filter(t => canAccessThread(t.id, currentUser.id, currentEntity.id));
+  }, [dealId, currentUser, currentEntity, storeVersion]);
+
+  const selectedThread = useMemo(() => {
+    if (!selectedThreadId) return allThreads[0] ?? null;
+    return allThreads.find(t => t.id === selectedThreadId) ?? allThreads[0] ?? null;
+  }, [selectedThreadId, allThreads]);
+
+  const messages = useMemo(() => {
+    if (!selectedThread || !currentUser || !currentEntity) return [];
+    return getVisibleMessages(selectedThread.id, currentUser.id, currentEntity.id);
+  }, [selectedThread, currentUser, currentEntity, storeVersion]);
+
+  const messagesMap = useMemo(() => {
+    const map: Record<string, Message> = {};
+    messages.forEach(m => { map[m.id] = m; });
+    return map;
+  }, [messages]);
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+  }, [messages]);
+
+  const handleSendMessage = () => {
+    if (!composerText.trim() || !selectedThread || !currentUser || !currentEntity) return;
+    sendMessage({
+      threadId: selectedThread.id,
+      authorUserId: currentUser.id,
+      sentAsType: 'entity',
+      sentAsId: currentEntity.id,
+      body: composerText.trim(),
+      type: composerMode === 'note' ? 'internal_note' : 'external',
+    });
+    setComposerText('');
+    refreshStore();
+  };
+
+  if (!space || !currentUser || !currentEntity) {
+    return (
+      <div style={{ padding: '12px 16px' }}>
+        <BackLink onClick={() => router.push('/deals')}>← Back to Prospect Chats</BackLink>
+        <div style={{ textAlign: 'center', padding: 40, color: 'var(--t3)', fontSize: 11 }}>
+          Deal space not found
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      {/* ── Two-Panel Chat Layout ── */}
+      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+
+        {/* ── Left: Thread List ── */}
+        <div style={{
+          width: 220, minWidth: 220, borderRight: '1px solid var(--b2)', background: 'var(--w)',
+          display: 'flex', flexDirection: 'column', overflow: 'hidden',
+        }}>
+          <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--b)', flexShrink: 0 }}>
+            <BackLink onClick={() => router.push('/deals')}>← Back</BackLink>
+            <div style={{ fontSize: 12, fontWeight: 700 }}>{space.title}</div>
+            <div style={{ fontSize: 8, color: 'var(--t3)' }}>
+              {allThreads.length} thread{allThreads.length !== 1 ? 's' : ''}
+            </div>
+          </div>
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            {allThreads.map(thread => {
+              const isSelected = thread.id === (selectedThread?.id);
+              return (
+                <div
+                  key={thread.id}
+                  onClick={() => { setSelectedThreadId(thread.id); setComposerText(''); setComposerMode('reply'); }}
+                  style={{
+                    padding: '8px 10px', cursor: 'pointer',
+                    borderBottom: '1px solid var(--b)',
+                    borderLeft: isSelected ? '3px solid var(--a)' : '3px solid transparent',
+                    background: isSelected ? 'var(--al)' : 'transparent',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}>
+                    <span style={{ fontSize: 10, fontWeight: 600, flex: 1 }}>{thread.title}</span>
+                    <span style={{ fontSize: 8, color: 'var(--t3)', flexShrink: 0 }}>
+                      {formatTime(thread.lastActivityAt)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                    {thread.qaCategory && <Pill variant="coral">{thread.qaCategory}</Pill>}
+                    {thread.qaStatus && (
+                      <Pill variant={(qaStatusPillVariant[thread.qaStatus] || 'active') as any}>
+                        {qaStatusLabel[thread.qaStatus] || thread.qaStatus}
+                      </Pill>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {allThreads.length === 0 && (
+              <div style={{ padding: 20, textAlign: 'center', fontSize: 10, color: 'var(--t3)' }}>
+                No threads available
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ── Right: Chat ── */}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--bg)' }}>
+          {selectedThread ? (
+            <>
+              {/* Thread header */}
+              <div style={{
+                padding: '8px 16px', background: 'var(--w)', borderBottom: '1px solid var(--b2)', flexShrink: 0,
+              }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>{selectedThread.title}</div>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  {selectedThread.qaCategory && <Pill variant="coral">{selectedThread.qaCategory}</Pill>}
+                  {selectedThread.qaStatus && (
+                    <Pill variant={(qaStatusPillVariant[selectedThread.qaStatus] || 'active') as any}>
+                      {qaStatusLabel[selectedThread.qaStatus] || selectedThread.qaStatus}
+                    </Pill>
+                  )}
+                </div>
+              </div>
+
+              {/* Messages */}
+              <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+                {messages.map(msg => {
+                  const replyMsg = msg.replyToMessageId ? messagesMap[msg.replyToMessageId] : undefined;
+                  return <MessageBubble key={msg.id} message={msg} replyMessage={replyMsg} />;
+                })}
+                {messages.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: 20, color: 'var(--t3)', fontSize: 10 }}>
+                    No messages yet
+                  </div>
+                )}
+              </div>
+
+              {/* Composer */}
+              <div style={{
+                padding: '8px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 6 }}>
+                  <Button
+                    onClick={() => setComposerMode('reply')}
+                    variant={composerMode === 'reply' ? 'primary' : 'default'}
+                    style={{ fontSize: 9, height: 24, padding: '0 10px' }}
+                  >Reply</Button>
+                  <Button
+                    onClick={() => setComposerMode('note')}
+                    variant="default"
+                    style={{
+                      fontSize: 9, height: 24, padding: '0 10px',
+                      ...(composerMode === 'note' ? { background: 'var(--am)', color: 'white', borderColor: 'var(--am)' } : {}),
+                    }}
+                  >Note</Button>
+                  {composerMode === 'note' && (
+                    <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>Not visible to prospect</span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <textarea
+                    value={composerText}
+                    onChange={e => setComposerText(e.target.value)}
+                    placeholder={composerMode === 'note' ? 'Write note (not visible to prospect)...' : 'Reply to prospect...'}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSendMessage();
+                      }
+                    }}
+                    style={{
+                      flex: 1, minHeight: 36, maxHeight: 80, borderRadius: 6,
+                      padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
+                      outline: 'none', resize: 'none' as const,
+                      border: composerMode === 'note' ? '1px solid var(--am)' : '1px solid var(--b2)',
+                      background: composerMode === 'note' ? 'var(--aml)' : 'var(--w)',
+                    }}
+                  />
+                  <Button
+                    variant={composerMode === 'note' ? 'default' : 'primary'}
+                    onClick={handleSendMessage}
+                    style={{
+                      alignSelf: 'flex-end',
+                      ...(composerMode === 'note' ? { background: 'var(--am)', color: 'white', borderColor: 'var(--am)' } : {}),
+                    }}
+                  >
+                    Send
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--t3)', fontSize: 12 }}>
+              Select a thread to view messages
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════
+// ADMIN / MANAGER VIEW
+// ══════════════════════════════════════════════════════════════
+
+function AdminDealView({ dealId, isManager }: { dealId: string; isManager: boolean }) {
+  const router = useRouter();
+  const { currentUser, currentEntity, getUserById, getEntityById, storeVersion, refreshStore } = useAuth();
+  const { showToast } = useToast();
+
+  const [leftTab, setLeftTab] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [composerText, setComposerText] = useState('');
@@ -164,7 +385,6 @@ export default function DealDetailPage() {
     return threads.filter(t => canAccessThread(t.id, currentUser.id, currentEntity.id));
   }, [dealId, currentUser, currentEntity, storeVersion]);
 
-  // Group threads by qaCategory
   const threadsByCategory = useMemo(() => {
     const map: Record<string, Thread[]> = {};
     QA_CATEGORIES.forEach(cat => { map[cat] = []; });
@@ -177,19 +397,16 @@ export default function DealDetailPage() {
     return map;
   }, [allThreads]);
 
-  // Get category threads for selected category
   const categoryThreads = useMemo(() => {
     if (!selectedCategory) return [];
     return threadsByCategory[selectedCategory] || [];
   }, [selectedCategory, threadsByCategory]);
 
-  // Selected thread
   const selectedThread = useMemo(() => {
     if (!selectedThreadId) return null;
     return allThreads.find(t => t.id === selectedThreadId) || null;
   }, [selectedThreadId, allThreads]);
 
-  // Messages for selected thread
   const messages = useMemo(() => {
     if (!selectedThread || !currentUser || !currentEntity) return [];
     return getVisibleMessages(selectedThread.id, currentUser.id, currentEntity.id);
@@ -201,12 +418,10 @@ export default function DealDetailPage() {
     return map;
   }, [messages]);
 
-  // Auto-scroll messages
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
   }, [messages]);
 
-  // Auto-select first category
   useEffect(() => {
     if (leftTab === 0 && !selectedCategory && QA_CATEGORIES.length > 0) {
       setSelectedCategory(QA_CATEGORIES[0]);
@@ -230,6 +445,7 @@ export default function DealDetailPage() {
   };
 
   const handleQaStatusChange = (threadId: string, newStatus: string) => {
+    if (isManager) return; // Manager can't change Q&A status
     const thread = allThreads.find(t => t.id === threadId);
     if (thread) {
       (thread as any).qaStatus = newStatus;
@@ -263,8 +479,6 @@ export default function DealDetailPage() {
 
   const currentStage = space.metadata.stage || '';
   const following = selectedThread ? isFollowing(selectedThread.id, currentUser.id) : false;
-
-  // ── Render ──
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -331,7 +545,7 @@ export default function DealDetailPage() {
             </div>
           </div>
 
-          {/* Tabs: Q&A | Threads | Timeline */}
+          {/* Tabs */}
           <div style={{ display: 'flex', borderBottom: '1px solid var(--b)', flexShrink: 0 }}>
             {['Q&A', 'Threads', 'Timeline'].map((tab, i) => (
               <div
@@ -357,7 +571,6 @@ export default function DealDetailPage() {
                   const catThreads = threadsByCategory[cat] || [];
                   const isExpanded = selectedCategory === cat;
 
-                  // Status breakdown
                   const statusCounts: Record<string, number> = {};
                   catThreads.forEach(t => {
                     const s = t.qaStatus || 'new';
@@ -369,16 +582,12 @@ export default function DealDetailPage() {
                   if (statusCounts['answer_proposed']) summaryParts.push(`${statusCounts['answer_proposed']} proposed`);
                   if (statusCounts['approved']) summaryParts.push(`${statusCounts['approved']} approved`);
 
-                  // Find owner/SME (first thread's qaOwnerUserId)
                   const ownerThread = catThreads.find(t => t.qaOwnerUserId);
                   const owner = ownerThread ? getUserById(ownerThread.qaOwnerUserId!) : null;
-
-                  // Check if any thread is restricted
                   const hasRestricted = catThreads.some(t => t.visibility === 'restricted');
 
                   return (
                     <div key={cat}>
-                      {/* Category header */}
                       <div
                         onClick={() => {
                           setSelectedCategory(isExpanded ? null : cat);
@@ -410,7 +619,6 @@ export default function DealDetailPage() {
                         )}
                       </div>
 
-                      {/* Expanded threads list */}
                       {isExpanded && catThreads.map(t => {
                         const isSelected = t.id === selectedThreadId;
                         return (
@@ -502,7 +710,6 @@ export default function DealDetailPage() {
                   const isCurrent = stage === currentStage;
                   return (
                     <div key={stage} style={{ display: 'flex', gap: 10, marginBottom: 0 }}>
-                      {/* Vertical line + dot */}
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 16 }}>
                         <div style={{
                           width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
@@ -516,7 +723,6 @@ export default function DealDetailPage() {
                           }} />
                         )}
                       </div>
-                      {/* Label */}
                       <div style={{ paddingBottom: 12 }}>
                         <div style={{
                           fontSize: 11, fontWeight: isCurrent ? 700 : 500,
@@ -552,9 +758,12 @@ export default function DealDetailPage() {
                     <select
                       value={selectedThread.qaStatus}
                       onChange={e => handleQaStatusChange(selectedThread.id, e.target.value)}
+                      disabled={isManager}
                       style={{
                         fontSize: 10, padding: '2px 4px', borderRadius: 4,
-                        border: '1px solid var(--b2)', fontFamily: 'inherit', cursor: 'pointer',
+                        border: '1px solid var(--b2)', fontFamily: 'inherit',
+                        cursor: isManager ? 'not-allowed' : 'pointer',
+                        opacity: isManager ? 0.6 : 1,
                       }}
                     >
                       <option value="new">New</option>
@@ -573,7 +782,6 @@ export default function DealDetailPage() {
                   </Button>
                 </div>
 
-                {/* Category + SME info */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   {selectedThread.qaCategory && (
                     <Pill variant="coral">{selectedThread.qaCategory}</Pill>
@@ -594,7 +802,6 @@ export default function DealDetailPage() {
                   })()}
                 </div>
 
-                {/* Owner info */}
                 {selectedThread.qaOwnerUserId && (() => {
                   const owner = getUserById(selectedThread.qaOwnerUserId);
                   return owner ? (
@@ -625,52 +832,61 @@ export default function DealDetailPage() {
                 )}
               </div>
 
-              {/* Composer */}
-              <div style={{
-                padding: '8px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 9, color: 'var(--t2)' }}>
-                    <input
-                      type="checkbox"
-                      checked={isInternalNote}
-                      onChange={e => setIsInternalNote(e.target.checked)}
+              {/* Composer or read-only */}
+              {isManager ? (
+                <div style={{
+                  padding: '12px 16px', borderTop: '1px solid var(--b2)', background: 'var(--bg)',
+                  textAlign: 'center', fontSize: 10, color: 'var(--t3)', flexShrink: 0,
+                }}>
+                  Read-only mode
+                </div>
+              ) : (
+                <div style={{
+                  padding: '8px 16px', borderTop: '1px solid var(--b2)', background: 'var(--w)', flexShrink: 0,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 9, color: 'var(--t2)' }}>
+                      <input
+                        type="checkbox"
+                        checked={isInternalNote}
+                        onChange={e => setIsInternalNote(e.target.checked)}
+                      />
+                      Internal note
+                    </label>
+                    {isInternalNote && (
+                      <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>
+                        Only visible to your team
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <textarea
+                      value={composerText}
+                      onChange={e => setComposerText(e.target.value)}
+                      placeholder={isInternalNote ? 'Write an internal note...' : 'Ask a question or reply...'}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendMessage();
+                        }
+                      }}
+                      style={{
+                        flex: 1, minHeight: 36, maxHeight: 80, border: '1px solid var(--b2)',
+                        borderRadius: 6, padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
+                        outline: 'none', resize: 'none',
+                        background: isInternalNote ? 'var(--aml)' : 'var(--w)',
+                      }}
                     />
-                    Internal note
-                  </label>
-                  {isInternalNote && (
-                    <span style={{ fontSize: 8, color: 'var(--am)', fontWeight: 500 }}>
-                      Only visible to your team
-                    </span>
-                  )}
+                    <Button
+                      variant={isInternalNote ? 'default' : 'primary'}
+                      onClick={handleSendMessage}
+                      style={{ alignSelf: 'flex-end' }}
+                    >
+                      {isInternalNote ? 'Add Note' : 'Send'}
+                    </Button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <textarea
-                    value={composerText}
-                    onChange={e => setComposerText(e.target.value)}
-                    placeholder={isInternalNote ? 'Write an internal note...' : 'Ask a question or reply...'}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSendMessage();
-                      }
-                    }}
-                    style={{
-                      flex: 1, minHeight: 36, maxHeight: 80, border: '1px solid var(--b2)',
-                      borderRadius: 6, padding: '6px 10px', fontSize: 11, fontFamily: 'inherit',
-                      outline: 'none', resize: 'none',
-                      background: isInternalNote ? 'var(--aml)' : 'var(--w)',
-                    }}
-                  />
-                  <Button
-                    variant={isInternalNote ? 'default' : 'primary'}
-                    onClick={handleSendMessage}
-                    style={{ alignSelf: 'flex-end' }}
-                  >
-                    {isInternalNote ? 'Add Note' : 'Send'}
-                  </Button>
-                </div>
-              </div>
+              )}
             </>
           ) : (
             <div style={{
@@ -684,4 +900,33 @@ export default function DealDetailPage() {
       </div>
     </div>
   );
+}
+
+// ══════════════════════════════════════════════════════════════
+// MAIN PAGE — Routes to correct view based on role
+// ══════════════════════════════════════════════════════════════
+
+export default function DealDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const dealId = params.dealId as string;
+  const { currentRole } = useAuth();
+
+  // Redirect non-allowed roles
+  useEffect(() => {
+    if (currentRole && ['prospect', 'investor', 'participant'].includes(currentRole)) {
+      router.replace(DEFAULT_PAGE[currentRole] || '/inbox');
+    }
+  }, [currentRole, router]);
+
+  if (currentRole === 'operator') {
+    return <OperatorDealView dealId={dealId} />;
+  }
+
+  if (currentRole === 'manager') {
+    return <AdminDealView dealId={dealId} isManager={true} />;
+  }
+
+  // Admin (default)
+  return <AdminDealView dealId={dealId} isManager={false} />;
 }
