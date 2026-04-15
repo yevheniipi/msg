@@ -1141,6 +1141,8 @@ export function seedStore(): void {
   store.campaigns = campaigns;
   store.deliveries = deliveries;
   store.queueItems = queueItems;
-  store.currentUserId = 'user-jane';
-  store.currentEntityId = 'ent-acme';
+  // Only set defaults if not already set by role selector
+  if (!store.currentUserId) store.currentUserId = 'user-jane';
+  if (!store.currentEntityId) store.currentEntityId = 'ent-acme';
+  if (!store.currentRole) store.currentRole = 'admin';
 }

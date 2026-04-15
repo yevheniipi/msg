@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { Entity, User, Membership, Role } from '@/config/types';
-import { getStore } from '@/data/store';
+import { getStore, store } from '@/data/store';
 import { seedStore } from '@/data/seed';
 
 const ROLE_MAPPING: Record<Role, { userId: string; entityId: string }> = {
@@ -69,7 +69,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!initialized) {
-      seedStore();
+      // Only seed if store is empty (role selector may have already seeded)
+      if (store.entities.length === 0) {
+        seedStore();
+      }
       setInitialized(true);
     }
   }, [initialized]);
